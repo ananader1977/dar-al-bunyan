@@ -8,6 +8,7 @@ import { money, dateKey } from './time.js';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
+const invoiceFile = (inv) => `Invoice-${inv.number}${inv.quote_number ? '-' + inv.quote_number : ''}.pdf`;
 const pdfHeaders = (name, download) => ({ 'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename="${name.replace(/[^\w.-]/g, '_')}"` });
 
 export function registerRoutes(app, ctx) {
@@ -58,8 +59,8 @@ export function registerRoutes(app, ctx) {
     res.json(publicInv(svc.publicInvoice(req.params.number, req.query.t)));
   });
   app.get('/api/pay/:number/pdf', (req, res) => {
-    const inv = svc.publicInvoice(req.params.number, req.query.t);
-    res.send(svc.invoicePdfBuffer(inv.id), 'application/pdf', 200, pdfHeaders(`Invoice-${inv.number}.pdf`));
+    const inv = svc.getInvoice(svc.publicInvoice(req.params.number, req.query.t).id);
+    res.send(svc.invoicePdfBuffer(inv.id), 'application/pdf', 200, pdfHeaders(invoiceFile(inv)));
   });
   app.post('/api/pay/:number/checkout', async (req, res) => {
     limit(req, 'checkout', 20, 10 * 60 * 1000);
@@ -186,7 +187,7 @@ export function registerRoutes(app, ctx) {
   });
   app.get('/api/app/invoices/:id/pdf', U, (req, res) => {
     const inv = svc.getInvoice(id(req));
-    res.send(svc.invoicePdfBuffer(inv.id), 'application/pdf', 200, pdfHeaders(`Invoice-${inv.number}.pdf`, req.query.download === '1'));
+    res.send(svc.invoicePdfBuffer(inv.id), 'application/pdf', 200, pdfHeaders(invoiceFile(inv), req.query.download === '1'));
   });
   app.post('/api/app/invoices/:id/send', U, async (req, res) => { const b = await req.json(); res.json(await svc.sendInvoice(req.user, id(req), { attachmentIds: b.attachmentIds })); });
   app.post('/api/app/invoices/:id/paid', U, async (req, res) => { svc.markPaid(id(req), await req.json(), req.user); res.json(svc.invoiceDetail(id(req))); });

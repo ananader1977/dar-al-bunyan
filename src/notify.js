@@ -76,7 +76,7 @@ export function createNotifier(ctx) {
       const s = ctx.settings();
       return email({
         to: client.email, ref: inv.number, subject: `Tax invoice ${inv.number} - ${s.company_name}`,
-        attachments: [{ filename: `Invoice-${inv.number.replace(/[^\w-]/g, '_')}.pdf`, contentType: 'application/pdf', content: pdf }, ...extra],
+        attachments: [{ filename: `Invoice-${inv.number.replace(/[^\w-]/g, '_')}${inv.quote_number ? '-' + String(inv.quote_number).replace(/[^\w-]/g, '_') : ''}.pdf`, contentType: 'application/pdf', content: pdf }, ...extra],
         text: `Dear ${client.contact || client.name},\n\nPlease find attached tax invoice ${inv.number}.\nAmount due: AED ${money(inv.total)}\nDue date: ${fmtDay(inv.due_date)}${payLink ? `\nPay online: ${payLink}` : ''}\n\nRegards,\n${s.company_name}`,
         html: layout(s, `Tax invoice ${inv.number}`, `<p>Dear ${escHtml(client.contact || client.name)},</p><p>Please find attached our tax invoice.</p>${table([row('Invoice', escHtml(inv.number)), row('Amount due', `AED ${money(inv.total)}`), row('Due date', fmtDay(inv.due_date))])}${payLink ? button(payLink, 'Pay online') : '<p>Payment details are on the attached invoice.</p>'}<p>Regards,<br>${escHtml(s.company_name)}</p>`),
       });
