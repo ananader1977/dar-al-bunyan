@@ -478,18 +478,17 @@ export function statementPdf(st, s) {
   const val = (t, x, yy, w) => { pdf.text(t || '', x, yy, { size: 9, fill: K }); pdf.line(x - 3, yy + 4, x + w, yy + 4, { stroke: '#555555', lineWidth: 0.5 }); };
   const name = pdf.wrap(String(c.name || '').toUpperCase(), VW, 9).slice(0, 2);
   const addr = pdf.wrap(c.address || '', VW, 9).slice(0, 2);
+  const top = y;
   lab('Customer Name:', L, y); name.forEach((t, k) => val(t, VX, y + k * 16, VW));
-  lab('Date :', RX, y); val(dayShort(st.asOf), RVX, y, RVW);
-  lab('Payment Terms:', RX, y + 16); val(st.terms || '', RVX, y + 16, RVW);
   y += name.length * 16;
   lab('Office Address:', L, y); (addr.length ? addr : ['']).forEach((t, k) => val(t, VX, y + k * 16, VW));
-  const telY = y + (name.length > 1 ? 0 : 16);
-  lab('Office Tel.:', RX, telY); val(c.phone || '', RVX, telY, RVW);
   y += Math.max(addr.length, 1) * 16;
   lab('Contact Person:', L, y); val(c.contact || '', VX, y, VW);
-  if (c.trn) { lab('TRN:', RX, y); val(c.trn, RVX, y, RVW); }
   y += 16; lab('Email Add:', L, y); val(c.email || '', VX, y, VW);
-  y += 24;
+  // right-hand column: one row after the other, so rows never overlap
+  [['Date :', dayShort(st.asOf)], ['Payment Terms:', st.terms || ''], ['Office Tel.:', c.phone || ''], ...(c.trn ? [['TRN:', c.trn]] : [])]
+    .forEach(([k, v], n) => { lab(k, RX, top + n * 16); val(v, RVX, top + n * 16, RVW); });
+  y = Math.max(y, top + (c.trn ? 3 : 2) * 16) + 24;
 
   // table
   const cols = [{ w: 56, h: 'Date' }, { w: 80, h: 'Inv. No.' }, { w: 62, h: 'LPO No.' }, { w: 64, h: ['Invoice', 'Amount'] }, { w: 62, h: ['Balance', 'Amount'] },
