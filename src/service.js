@@ -704,6 +704,7 @@ export function createService(ctx) {
       partners: { a: s.partner_a, b: s.partner_b, aShare: pa * 100, bShare: round2(100 - pa * 100) },
       totals: {
         revenue, cost, jobCost, overheads, profit, margin: revenue ? round2((profit / revenue) * 100) : 0, jobs: jobs.length,
+        pendingPayment: round2(revenue - sum(jobs.filter((j) => j.invoice_status === 'paid'), 'net')), jobsPendingPayment: jobs.filter((j) => j.invoice_status !== 'paid').length, // accepted revenue minus the jobs whose invoice is really paid
         revenuePaid, jobCostPaid, payable, revenueWaiting: round2(revenue - revenuePaid), jobCostWaiting: round2(jobCost - jobCostPaid), profitWaiting: round2(profit - payable), jobsWaiting: jobs.length - paidJobs.length,
         loans, a, bGross, b, costsBack, payBackA: round2(costsBack + loans), loansBack: loans, dueA: round2(a + costsBack + loans), dueB: b,
         declinedCost: sum(declined), pending: db.prepare("SELECT COUNT(*) n, COALESCE(SUM(total),0) s FROM expenses WHERE status<>'approved'").get(),

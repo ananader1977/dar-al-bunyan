@@ -338,5 +338,11 @@ test('finance report counts accepted jobs still waiting for the customer LPO', a
     assert.equal(f.lpoMissing.count, 1);
     assert.equal(f.lpoMissing.net, t.ctx.db.prepare('SELECT net FROM quotations WHERE id=?').get(a.id).net);
     assert.ok(b.id !== a.id);
+    const net = (id) => t.ctx.db.prepare('SELECT net FROM quotations WHERE id=?').get(id).net;
+    assert.equal(f.totals.pendingPayment, net(a.id) + net(b.id), 'nothing paid by invoice yet: all pending');
+    t.ctx.db.prepare('UPDATE quotations SET paid_at=? WHERE id=?').run('2026-01-01', a.id); // flagged paid without an invoice (as the Excel import does)
+    const f2 = (await t.call('admin', 'GET', '/api/app/finance')).body;
+    assert.equal(f2.totals.pendingPayment, net(a.id) + net(b.id), 'the import flag does not reduce pending payment');
+    assert.equal(f2.totals.jobsPendingPayment, 2);
   } finally { await t.close(); }
 });
