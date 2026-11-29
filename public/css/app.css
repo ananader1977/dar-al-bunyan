@@ -131,3 +131,4 @@ body.testenv .top{top:36px}
 .lpotick{white-space:nowrap}
 .soasum{margin:6px 0}
 .soalist{max-height:40vh;overflow:auto}
+.kpi.clickable{cursor:pointer}

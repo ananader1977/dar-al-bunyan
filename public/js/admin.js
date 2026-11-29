@@ -314,8 +314,15 @@ export const adminViews = {
 };
 
 // ---------- shared finance pieces ----------
+/** Dashboard card: accepted jobs whose customer LPO has not arrived yet; a tap opens the accepted quotations. */
+function lpoKpi(m = { count: 0, net: 0 }) {
+  const card = h('div', { class: `kpi${m.count ? ' red' : ''}`, title: 'Open the accepted quotations' }, h('b', {}, money(m.net)),
+    h('span', {}, m.count ? `Accepted without LPO · ${m.count} job(s), excl. VAT. Ask the customer for the LPO` : 'Accepted without LPO: none'));
+  if (m.count) { card.classList.add('clickable'); card.addEventListener('click', () => { sessionStorage.setItem('qStatus', 'accepted'); location.hash = '#quotes'; }); }
+  return card;
+}
 /** The same statistics on the dashboard, the Expenses page and the Financial report, in two groups. */
-export function shareKpis(f, { extra = [] } = {}) {
+export function shareKpis(f, { extra = [], lpoCard = false } = {}) {
   const t = f.totals, P = f.partners;
   const k = (cls, val, label) => h('div', { class: `kpi${cls ? ' ' + cls : ''}${val < 0 ? ' neg' : ''}` }, h('b', {}, money(val)), h('span', {}, label));
   return h('div', { class: 'kgroups' },
@@ -323,7 +330,8 @@ export function shareKpis(f, { extra = [] } = {}) {
       k('', t.revenue, `Revenue earned · ${t.jobs} accepted jobs (excl. VAT)`),
       k('red', t.cost, `Costs: material ${num2(t.jobCost)} + other ${num2(t.overheads)}`),
       k('green', t.profit, `Profit earned · margin ${t.margin}%`),
-      k('', t.revenueWaiting, t.jobsWaiting ? `Waiting for customer payment · ${t.jobsWaiting} job(s), profit ${num2(t.profitWaiting)}` : 'Waiting for customer payment: none'),
+      lpoCard ? lpoKpi(f.lpoMissing)
+        : k('', t.revenueWaiting, t.jobsWaiting ? `Waiting for customer payment · ${t.jobsWaiting} job(s), profit ${num2(t.profitWaiting)}` : 'Waiting for customer payment: none'),
       ...extra)),
     h('div', { class: 'kgroup' }, h('h3', {}, 'Partners (jobs the customer has paid)'), h('div', { class: 'kpis' },
       k('green', t.payable, 'Profit to share now'),

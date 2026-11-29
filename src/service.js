@@ -698,7 +698,9 @@ export function createService(ctx) {
     const byType = {};
     exps.forEach((e) => { byType[e.cost_type] = round2((byType[e.cost_type] || 0) + e.total); });
     const outstanding = db.prepare("SELECT COUNT(*) n, COALESCE(SUM(total),0) s FROM invoices WHERE status='issued'").get();
+    const lpoMissing = db.prepare("SELECT COUNT(*) n, COALESCE(SUM(net),0) net FROM quotations WHERE status='accepted' AND (trim(lpo)='' OR lower(lpo) LIKE '%pending%')").get(); // accepted, customer LPO still to be received (not limited by the date range)
     return {
+      lpoMissing: { count: lpoMissing.n, net: round2(lpoMissing.net) },
       partners: { a: s.partner_a, b: s.partner_b, aShare: pa * 100, bShare: round2(100 - pa * 100) },
       totals: {
         revenue, cost, jobCost, overheads, profit, margin: revenue ? round2((profit / revenue) * 100) : 0, jobs: jobs.length,

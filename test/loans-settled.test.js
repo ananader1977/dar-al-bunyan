@@ -327,3 +327,16 @@ test('a quotation without a customer LPO is marked LPO Pending, new and existing
     again.close();
   } finally { await t.close(); }
 });
+
+test('finance report counts accepted jobs still waiting for the customer LPO', async () => {
+  const t = await startTestApp();
+  try {
+    await t.login('admin');
+    const mk = async (lpo) => { const q = (await t.call('admin', 'POST', '/api/app/quotations', t.quote({ lpo }))).body.quotation; for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q.id}/${to}`); await t.call('admin', 'POST', `/api/app/quotations/${q.id}/accept`, { lpo }); return q; };
+    const a = await mk(''), b = await mk('777');
+    const f = (await t.call('admin', 'GET', '/api/app/finance')).body;
+    assert.equal(f.lpoMissing.count, 1);
+    assert.equal(f.lpoMissing.net, t.ctx.db.prepare('SELECT net FROM quotations WHERE id=?').get(a.id).net);
+    assert.ok(b.id !== a.id);
+  } finally { await t.close(); }
+});
