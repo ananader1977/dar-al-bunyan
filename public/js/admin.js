@@ -27,7 +27,7 @@ export const adminViews = {
         h('tfoot', {}, h('tr', {}, h('td', { colspan: 5 }, 'Total (excluding cancelled)'), h('td', { class: 'num' }, num2(tot)), isAdmin() ? h('td', {}) : null)))) : h('p', { class: 'muted' }, 'No invoices.'));
     };
     const chips = h('div', { class: 'chips' }, [['', 'All'], ['issued', 'Unpaid'], ['paid', 'Paid'], ['cancelled', 'Cancelled / credited']].map(([k, l]) => h('button', { class: k === '' ? 'on' : '', onclick: (e) => { st.status = k; chips.querySelectorAll('button').forEach((b) => b.classList.remove('on')); e.target.classList.add('on'); load(); } }, l)));
-    fill(el, h('div', { class: 'card' }, h('div', { class: 'actions' }, h('h2', {}, 'Invoices'), h('button', { class: 'btn alt', onclick: soaDialog }, 'Statement of account'), exportButton('invoices', () => `status=${st.status}`)),
+    fill(el, h('div', { class: 'card' }, h('div', { class: 'actions' }, h('h2', {}, 'Invoices'), h('button', { class: 'btn alt', onclick: soaDialog }, 'Statement of account'), exportButton('invoices')),
       h('p', { class: 'small muted' }, 'Create an invoice from an approved or accepted quotation. Once an invoice is emailed or paid it is final: to cancel it, issue a credit note.'), chips, box));
     await load();
   },

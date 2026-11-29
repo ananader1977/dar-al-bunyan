@@ -306,7 +306,7 @@ export function registerRoutes(app, ctx) {
     { header: 'Margin %', value: (r) => (r.price ? Math.round(((r.price - r.cost) / r.price) * 1000) / 10 : 0), type: 'number', width: 10 }, { header: 'Category', key: 'category', width: 16 }, { header: 'Active', value: (r) => (r.active ? 'Yes' : 'No'), width: 8 }],
     rows: db.prepare('SELECT * FROM products ORDER BY name').all() }]));
   app.get('/api/app/export/invoices.xlsx', U, (req, res) => {
-    const st = ['issued', 'paid', 'cancelled'].includes(req.query.status) ? req.query.status : null;
+    const st = null; // the Excel always lists every invoice, whatever its status
     sendXlsx(res, 'Invoices', [{ name: 'Invoices', columns: [
       { header: 'Invoice', key: 'number', width: 14 }, { header: 'Date', key: 'issue_date', width: 12 }, { header: 'Due', key: 'due_date', width: 12 }, { header: 'Customer', key: 'client_name', width: 26 }, { header: 'Subject', key: 'subject', width: 45 },
       { header: 'Quotation', key: 'quote_number', width: 10 }, { header: 'LPO', key: 'lpo', width: 14 }, { header: 'Net', key: 'net', type: 'money' }, { header: 'VAT', key: 'vat', type: 'money' }, { header: 'Total', key: 'total', type: 'money' },
