@@ -437,3 +437,121 @@ export function noticePdf(message, s) {
   pdf.wrap(message, PAGE_W - 120, 12).forEach((line, i) => pdf.text(line, 60, 120 + i * 18, { size: 12 }));
   return pdf.toBuffer();
 }
+
+const MONTHS_UP = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const dayUp = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? `${Number(m[3])} ${MONTHS_UP[Number(m[2]) - 1]} ${m[1]}` : ''; };
+const dayShort = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? `${Number(m[3])}-${MONTHS_UP[Number(m[2]) - 1][0]}${MONTHS_UP[Number(m[2]) - 1].slice(1).toLowerCase()}-${m[1].slice(2)}` : '-'; };
+const num2f = (n) => Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/**
+ * Statement of account (same layout as the customer's old one): header, title with the period, customer block,
+ * invoice table with balance and running balance (amounts WITHOUT VAT), ageing analysis, bank details, stamp and footer bar.
+ * st: { client, from, to, asOf, terms, rows: [{ date, number, lpo, net, due, age, overdue, cum }], total, buckets: [n,n,n,n] }
+ */
+export function statementPdf(st, s) {
+  const pdf = new Pdf({ title: `Statement of account ${st.client.name}`, author: s.company_name });
+  const L = 42, R = PAGE_W - 42, K = '#000000', BORDER = '#222222';
+  const header = () => {
+    const lg = logo();
+    if (lg) pdf.image(lg, L + 8, 22, 70, 71);
+    const x = lg ? L + 176 : L;
+    pdf.text(s.company_name, x, 42, { size: 11.5, bold: true, fill: K });
+    [s.company_address, s.company_phone && `Mobile: ${s.company_phone}`, s.company_email && `Email: ${s.company_email}`].filter(Boolean)
+      .forEach((t, i) => pdf.text(t, x, 59 + i * 15, { size: 9.5, fill: K }));
+  };
+  const footerBar = () => {
+    pdf.rect(0, PAGE_H - 48, PAGE_W, 48, { fill: NAVY });
+    const o = { size: 8.5, bold: true, fill: '#ffffff' };
+    if (s.company_email) pdf.text(s.company_email, 70, PAGE_H - 22, o);
+    if (s.company_phone) pdf.text(s.company_phone, 250, PAGE_H - 22, o);
+    pdf.wrap(s.company_address || '', 190, 8.5, true).slice(0, 2).forEach((t, i) => pdf.text(t, 365, PAGE_H - 28 + i * 11, o));
+  };
+  header();
+  const period = `${dayUp(st.from) || dayUp(st.rows[0]?.date)} TO ${dayUp(st.to || st.asOf)}`;
+  pdf.rect(L, 112, R - L, 22, { stroke: BORDER });
+  pdf.text(`STATEMENT OF ACCOUNT  ${period}`, PAGE_W / 2, 127, { size: 10.5, fill: K, align: 'center' });
+
+  let y = 156;
+  const c = st.client;
+  const VX = L + 84, VW = 205, RX = 372, RVX = 450, RVW = 103;
+  const lab = (t, x, yy) => pdf.text(t, x, yy, { size: 9.5, fill: K });
+  const val = (t, x, yy, w) => { pdf.text(t || '', x, yy, { size: 9, fill: K }); pdf.line(x - 3, yy + 4, x + w, yy + 4, { stroke: '#555555', lineWidth: 0.5 }); };
+  const name = pdf.wrap(String(c.name || '').toUpperCase(), VW, 9).slice(0, 2);
+  const addr = pdf.wrap(c.address || '', VW, 9).slice(0, 2);
+  lab('Customer Name:', L, y); name.forEach((t, k) => val(t, VX, y + k * 16, VW));
+  lab('Date :', RX, y); val(dayShort(st.asOf), RVX, y, RVW);
+  lab('Payment Terms:', RX, y + 16); val(st.terms || '', RVX, y + 16, RVW);
+  y += name.length * 16;
+  lab('Office Address:', L, y); (addr.length ? addr : ['']).forEach((t, k) => val(t, VX, y + k * 16, VW));
+  const telY = y + (name.length > 1 ? 0 : 16);
+  lab('Office Tel.:', RX, telY); val(c.phone || '', RVX, telY, RVW);
+  y += Math.max(addr.length, 1) * 16;
+  lab('Contact Person:', L, y); val(c.contact || '', VX, y, VW);
+  if (c.trn) { lab('TRN:', RX, y); val(c.trn, RVX, y, RVW); }
+  y += 16; lab('Email Add:', L, y); val(c.email || '', VX, y, VW);
+  y += 24;
+
+  // table
+  const cols = [{ w: 56, h: 'Date' }, { w: 80, h: 'Inv. No.' }, { w: 62, h: 'LPO No.' }, { w: 64, h: ['Invoice', 'Amount'] }, { w: 62, h: ['Balance', 'Amount'] },
+    { w: 66, h: ['Cumulative', 'Balance'] }, { w: 62, h: 'Due Date' }, { w: 59, h: ['Due by', 'Days'] }];
+  const xs = [L]; cols.forEach((cl) => xs.push(xs[xs.length - 1] + cl.w));
+  const tableHead = () => {
+    const hh = 34;
+    pdf.rect(L, y, R - L, hh, { stroke: BORDER });
+    cols.forEach((cl, i) => {
+      if (i) pdf.line(xs[i], y, xs[i], y + hh, { stroke: BORDER });
+      const lines = Array.isArray(cl.h) ? cl.h : [cl.h];
+      lines.forEach((t, k) => pdf.text(t, xs[i] + cl.w / 2, y + (lines.length === 1 ? 20 : 15) + k * 11, { size: 9, fill: '#1f3b8a', align: 'center' }));
+    });
+    y += hh;
+  };
+  tableHead();
+  const rh = 17;
+  const cell = (i, t, o = {}) => {
+    const a = o.align || 'center';
+    const px = a === 'right' ? xs[i + 1] - 6 : xs[i] + cols[i].w / 2;
+    pdf.text(t, px, y + 12.5, { size: 9, fill: o.fill || K, bold: o.bold, align: a });
+  };
+  const grid = (yy, hh) => { pdf.rect(L, yy, R - L, hh, { stroke: BORDER }); cols.forEach((_, i) => { if (i) pdf.line(xs[i], yy, xs[i], yy + hh, { stroke: BORDER }); }); };
+  st.rows.forEach((r) => {
+    if (y + rh > PAGE_H - 70) { pdf.newPage(); header(); y = 118; tableHead(); }
+    grid(y, rh);
+    cell(0, dayShort(r.date)); cell(1, r.number); cell(2, r.lpo || '-');
+    cell(3, num2f(r.net), { align: 'right' }); cell(4, num2f(r.net), { align: 'right' }); cell(5, num2f(r.cum), { align: 'right' });
+    cell(6, dayShort(r.due)); cell(7, String(r.age), { fill: r.overdue ? '#d00000' : K });
+    y += rh;
+  });
+  if (y + rh + 250 > PAGE_H - 60) { pdf.newPage(); header(); y = 118; }
+  grid(y, rh);
+  pdf.text('Total', xs[4] - 6, y + 12.5, { size: 9.5, bold: true, fill: K, align: 'right' });
+  pdf.text(num2f(st.total), xs[5] - 6, y + 12.5, { size: 9.5, bold: true, fill: K, align: 'right' });
+  y += rh + 8;
+  pdf.text('All amounts are in AED and exclude VAT. Due by days = days since the invoice date, counted to the statement date.', L, y, { size: 7.5, fill: MUTED });
+  y += 20;
+
+  // ageing
+  const aw = (R - L) / 5;
+  pdf.rect(L, y, R - L, 18, { stroke: BORDER });
+  pdf.text('AGEING ANALYSIS', PAGE_W / 2, y + 12.5, { size: 9.5, bold: true, fill: K, align: 'center' });
+  y += 18;
+  ['Balance', 'Up to 30 Days', '31 to 60 Days', '61 to 90 Days', 'Over 90 Days'].forEach((t, i) => {
+    pdf.rect(L + i * aw, y, aw, 20, { stroke: BORDER });
+    pdf.text(t, L + i * aw + aw / 2, y + 13.5, { size: 9.5, fill: K, align: 'center' });
+  });
+  y += 20;
+  [st.total, ...st.buckets].forEach((v, i) => {
+    pdf.rect(L + i * aw, y, aw, 20, { stroke: BORDER });
+    if (i === 0 || v) pdf.text(num2f(v), L + i * aw + aw / 2, y + 13.5, { size: 9.5, bold: true, fill: K, align: 'center' });
+  });
+  y += 46;
+
+  // bank details + stamp
+  pdf.text('Bank Details :', L, y, { size: 9.5, bold: true, fill: K });
+  pdf.line(L, y + 2, L + 62, y + 2, { stroke: K, lineWidth: 0.6 });
+  [['Account Name', s.bank_account_name], ['Bank Name', s.bank_name], ['Account No.', s.bank_account_number], ['IBAN', s.bank_iban], ['Swift Code', s.bank_swift]].filter(([, v]) => v)
+    .forEach(([k, v], i) => { pdf.text(k, L, y + 18 + i * 16, { size: 9.5, fill: K }); pdf.text(`: ${v}`, L + 92, y + 18 + i * 16, { size: 9.5, fill: K }); });
+  stampAt(pdf, R - 130, y - 10, 112);
+  footerBar();
+  pdf.pages.forEach((_, i) => { if (i < pdf.pages.length - 1) { pdf.cur = pdf.pages[i]; footerBar(); } });
+  return pdf.toBuffer();
+}

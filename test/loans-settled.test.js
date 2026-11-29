@@ -135,3 +135,37 @@ test('print-all pack: attachments ticked as LPO go between the JCR and the quota
     assert.ok(buf2.toString('latin1').includes('/DCTDecode'));
   } finally { await t.close(); }
 });
+
+test('statement of account: only unpaid invoices, amounts excluding VAT, correct totals and ageing', async () => {
+  const t = await startTestApp();
+  try {
+    await t.login('admin');
+    const mk = async (extra) => {
+      const q = (await t.call('admin', 'POST', '/api/app/quotations', t.quote(extra))).body.quotation;
+      for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q.id}/${to}`);
+      const inv = await t.call('admin', 'POST', `/api/app/quotations/${q.id}/invoice`, {});
+      return inv.body.invoice;
+    };
+    const a = await mk({ lpo: '111' }), b = await mk({ lpo: '222' }), c = await mk({ lpo: '333' });
+    await t.call('admin', 'POST', `/api/app/invoices/${c.id}/paid`, { date: '2026-11-20', method: 'Bank transfer', ref: 'x' });
+    const cl = (await t.call('admin', 'GET', '/api/app/statement/clients')).body.rows;
+    assert.equal(cl.length, 1);
+    assert.equal(cl[0].n, 2, 'paid invoice is not counted');
+    const list = (await t.call('admin', 'GET', `/api/app/statement/invoices?client_id=${cl[0].id}`)).body.rows;
+    assert.deepEqual(list.map((r) => r.id).sort(), [a.id, b.id].sort());
+    const buf = t.ctx.service.statementPdfBuffer({ clientId: cl[0].id, ids: [a.id, b.id, c.id], date: '2026-12-31' }); // paid one is ignored even if sent
+    assert.equal(buf.subarray(0, 5).toString(), '%PDF-');
+    const fs = await import('node:fs'); fs.writeFileSync('/tmp/soa-sample.pdf', buf);
+    try {
+      const cp = await import('node:child_process');
+      const txt = cp.execFileSync('pdftotext', ['-layout', '/tmp/soa-sample.pdf', '-'], { encoding: 'utf8' });
+      const net = (x) => x.net.toLocaleString('en-US', { minimumFractionDigits: 2 });
+      assert.ok(txt.includes(a.number) && txt.includes(b.number) && !txt.includes(c.number), 'paid invoice left out');
+      assert.ok(txt.includes('STATEMENT OF ACCOUNT') && txt.includes('AGEING'));
+      const sum = Math.round((a.net + b.net) * 100) / 100;
+      assert.ok(txt.includes(sum.toLocaleString('en-US', { minimumFractionDigits: 2 })), 'total is the sum of the net amounts');
+      assert.ok(txt.includes(net(a)), 'net amount (without VAT) is shown');
+    } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    assert.throws(() => t.ctx.service.statementPdfBuffer({ clientId: cl[0].id, ids: [c.id] }), /Tick at least one/);
+  } finally { await t.close(); }
+});

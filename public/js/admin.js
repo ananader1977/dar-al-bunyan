@@ -27,7 +27,7 @@ export const adminViews = {
         h('tfoot', {}, h('tr', {}, h('td', { colspan: 5 }, 'Total (excluding cancelled)'), h('td', { class: 'num' }, num2(tot)), isAdmin() ? h('td', {}) : null)))) : h('p', { class: 'muted' }, 'No invoices.'));
     };
     const chips = h('div', { class: 'chips' }, [['', 'All'], ['issued', 'Unpaid'], ['paid', 'Paid'], ['cancelled', 'Cancelled / credited']].map(([k, l]) => h('button', { class: k === '' ? 'on' : '', onclick: (e) => { st.status = k; chips.querySelectorAll('button').forEach((b) => b.classList.remove('on')); e.target.classList.add('on'); load(); } }, l)));
-    fill(el, h('div', { class: 'card' }, h('div', { class: 'actions' }, h('h2', {}, 'Invoices'), exportButton('invoices', () => `status=${st.status}`)),
+    fill(el, h('div', { class: 'card' }, h('div', { class: 'actions' }, h('h2', {}, 'Invoices'), h('button', { class: 'btn alt', onclick: soaDialog }, 'Statement of account'), exportButton('invoices', () => `status=${st.status}`)),
       h('p', { class: 'small muted' }, 'Create an invoice from an approved or accepted quotation. Once an invoice is emailed or paid it is final: to cancel it, issue a credit note.'), chips, box));
     await load();
   },
@@ -453,6 +453,48 @@ function quotationPreview(r, data) {
     list('Invoice notes', r.invoiceNotes), list('Warnings', r.warnings),
     h('p', { class: 'actions' }, h('button', { class: 'btn ok', onclick: apply }, 'Import now'), h('button', { class: 'btn alt', onclick: closeModal }, 'Cancel')));
 }
+
+/** Statement of account: pick a customer, tick the unpaid invoices to include, open the PDF. */
+async function soaDialog() {
+  const { rows: clients } = await A('GET', '/statement/clients');
+  if (!clients.length) { toast('No unpaid invoices: nothing to put on a statement.'); return; }
+  const client = h('select', {}, clients.map((c) => h('option', { value: c.id }, `${c.name} (${c.n} unpaid)`)));
+  const from = h('input', { type: 'date' }), to = h('input', { type: 'date', value: todayIso() }), terms = h('input', { placeholder: 'e.g. 90 days' });
+  const listBox = h('div', {}), sumBox = h('div', { class: 'small soasum' });
+  let rows = [];
+  const boxes = new Map();
+  const total = () => rows.filter((r) => boxes.get(r.id).checked).reduce((a, r) => a + r.net, 0);
+  const paint = () => { const n = rows.filter((r) => boxes.get(r.id).checked).length; sumBox.textContent = `${n} of ${rows.length} invoices ticked · ${num2(Math.round(total() * 100) / 100)} AED excluding VAT`; };
+  const inRange = (r) => (!from.value || r.issue_date >= from.value) && (!to.value || r.issue_date <= to.value);
+  const retick = () => { rows.forEach((r) => { boxes.get(r.id).checked = inRange(r); }); paint(); };
+  const loadRows = async () => {
+    rows = (await A('GET', `/statement/invoices?client_id=${client.value}`)).rows;
+    boxes.clear();
+    rows.forEach((r) => boxes.set(r.id, h('input', { type: 'checkbox', checked: true, onchange: paint })));
+    if (rows.length) from.value = rows[0].issue_date;
+    const all = h('input', { type: 'checkbox', checked: true, onchange: (e) => { rows.forEach((r) => { boxes.get(r.id).checked = e.target.checked; }); paint(); } });
+    listBox.replaceChildren(h('div', { class: 'tablewrap soalist' }, h('table', {},
+      h('thead', {}, h('tr', {}, h('th', {}, all), h('th', {}, 'Invoice'), h('th', {}, 'Date'), h('th', {}, 'LPO'), h('th', { class: 'num' }, 'Amount excl. VAT'))),
+      h('tbody', {}, rows.map((r) => h('tr', {}, h('td', {}, boxes.get(r.id)), h('td', { class: 'nowrap' }, r.number), h('td', { class: 'nowrap' }, fmtDay(r.issue_date)), h('td', {}, r.lpo || '-'), h('td', { class: 'num' }, num2(r.net))))))));
+    const gaps = new Set(rows.filter((r) => r.due_date).map((r) => Math.round((Date.parse(r.due_date) - Date.parse(r.issue_date)) / 86400000)));
+    terms.value = gaps.size === 1 ? `${[...gaps][0]} days` : '';
+    retick();
+  };
+  client.onchange = loadRows; from.onchange = retick; to.onchange = retick;
+  modal(h('h2', {}, 'Statement of account'),
+    h('p', { class: 'small muted' }, 'Only unpaid invoices are listed; paid, cancelled and credited invoices never appear. Amounts are shown without VAT. Untick an invoice to leave it out.'),
+    field('Customer', client), h('div', { class: 'grid2' }, field('From invoice date', from), field('To / statement date', to)), field('Payment terms', terms),
+    listBox, sumBox,
+    h('p', { class: 'actions' }, pdfLinkLazy(() => {
+      const ids = rows.filter((r) => boxes.get(r.id).checked).map((r) => r.id);
+      if (!ids.length) { toast('Tick at least one invoice'); return null; }
+      const c = clients.find((x) => String(x.id) === client.value);
+      return `/api/app/statement/pdf?client_id=${client.value}&ids=${ids.join(',')}&from=${from.value}&to=${to.value}&date=${to.value}&terms=${encodeURIComponent(terms.value)}&client_name=${encodeURIComponent(c ? c.name : '')}`;
+    }, 'Open statement PDF'), h('button', { class: 'btn alt', onclick: closeModal }, 'Close')));
+  await loadRows();
+}
+/** A button that builds its (fresh) PDF link when tapped. */
+const pdfLinkLazy = (build, label) => h('button', { class: 'btn red', onclick: () => { const u = build(); if (u) window.open(`${u}&_=${Date.now()}`, '_blank', 'noopener'); } }, label);
 
 function paidDialog(i, done) {
   const date = h('input', { type: 'date', value: todayIso() });

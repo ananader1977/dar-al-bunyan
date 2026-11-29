@@ -129,3 +129,5 @@ body.testenv .top{top:36px}
 .jobitem{display:block;width:100%;text-align:left;background:#fff;border:0;border-bottom:1px solid #eceef4;padding:12px 10px;font:inherit;font-size:14px;line-height:1.3;cursor:pointer;color:inherit;min-height:44px}
 .jobitem.on{background:#e8f0fe;font-weight:700;border-left:4px solid #1f2a4d}
 .lpotick{white-space:nowrap}
+.soasum{margin:6px 0}
+.soalist{max-height:40vh;overflow:auto}

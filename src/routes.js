@@ -183,6 +183,13 @@ export function registerRoutes(app, ctx) {
       cn.id credit_id, cn.number credit_number
       FROM invoices i JOIN clients c ON c.id=i.client_id LEFT JOIN quotations q ON q.id=i.quotation_id LEFT JOIN credit_notes cn ON cn.invoice_id=i.id ${st ? 'WHERE i.status=?' : ''} ORDER BY i.issue_date DESC, i.id DESC`).all(...(st ? [st] : []) ) });
   });
+  app.get('/api/app/statement/clients', U, (req, res) => res.json({ rows: svc.statementClients() }));
+  app.get('/api/app/statement/invoices', U, (req, res) => res.json({ rows: svc.unpaidInvoices(Number(req.query.client_id)) }));
+  app.get('/api/app/statement/pdf', U, (req, res) => {
+    const q = req.query;
+    const buf = svc.statementPdfBuffer({ clientId: Number(q.client_id), ids: String(q.ids || '').split(',').filter(Boolean), from: q.from, to: q.to, date: q.date, terms: q.terms });
+    res.send(buf, 'application/pdf', 200, pdfHeaders(`SOA-${String(q.client_name || 'customer').replace(/[^\w-]+/g, '_').slice(0, 40)}-${String(q.date || '').slice(0, 10) || 'today'}.pdf`, q.download === '1'));
+  });
   app.post('/api/app/quotations/:id/invoice', U, async (req, res) => res.json(svc.invoiceDetail(svc.createInvoice(req.user, id(req), await req.json()))));
   app.get('/api/app/invoices/:id', U, (req, res) => res.json(svc.invoiceDetail(id(req))));
   app.get('/api/app/quotations/:id/jcr', U, (req, res) => {
