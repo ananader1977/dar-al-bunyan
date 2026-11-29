@@ -358,6 +358,39 @@ function fixInvoiceDates(db) {
   if (done) db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(KEY, `done ${done}`);
 }
 
+/** One-off data corrections (requested 30 Nov 2026), each guarded so it only touches the exact records described:
+ *  1. Quotation DABTS/23 and its invoice DABTS/98/26 are 2,300.00 net, as on LPO 202604051 (they were 2,350.00).
+ *  2. LPO 202605219 was cancelled and replaced by 202605347: quotation DABTS/64 (and its invoice DABTS/110/26) carry the new one. */
+function fixLpoCorrections(db) {
+  const KEY = 'fix_lpo_corrections_2026_11_30';
+  if (db.prepare('SELECT 1 FROM settings WHERE key=?').get(KEY)) return;
+  const log = db.prepare('INSERT INTO activity(ts,user_id,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?)');
+  const q = (n) => db.prepare('SELECT * FROM quotations WHERE number=?').get(n);
+  let done = 0;
+  const q23 = q('DABTS/23');
+  const inv98 = q23 && db.prepare('SELECT * FROM invoices WHERE number=? AND quotation_id=?').get('DABTS/98/26', q23.id);
+  const lines = q23 ? db.prepare('SELECT * FROM quote_lines WHERE quotation_id=?').all(q23.id) : [];
+  const ilines = inv98 ? db.prepare('SELECT * FROM invoice_lines WHERE invoice_id=?').all(inv98.id) : [];
+  if (q23 && inv98 && q23.net === 2350 && inv98.net === 2350 && lines.length === 1 && ilines.length === 1 && !q23.discount_pct) {
+    const vat = Math.round(2300 * q23.vat_rate) / 100;
+    db.prepare('UPDATE quote_lines SET unit_price=2300, amount=2300*qty WHERE id=?').run(lines[0].id);
+    db.prepare('UPDATE quotations SET subtotal=2300, discount=0, net=2300, vat=?, total=? WHERE id=?').run(vat, 2300 + vat, q23.id);
+    db.prepare('UPDATE invoice_lines SET unit_price=2300, amount=2300*qty WHERE id=?').run(ilines[0].id);
+    db.prepare('UPDATE invoices SET net=2300, vat=?, total=? WHERE id=?').run(vat, 2300 + vat, inv98.id);
+    log.run(Date.now(), null, 'amount corrected', 'quotation', q23.id, 'DABTS/23: 2,350.00 -> 2,300.00 net, as on LPO 202604051');
+    log.run(Date.now(), null, 'amount corrected', 'invoice', inv98.id, 'DABTS/98/26: 2,350.00 -> 2,300.00 net, as on LPO 202604051');
+    done++;
+  } else if (q23) console.warn('[fix] DABTS/23 / DABTS/98/26 not in the expected state: left unchanged');
+  const q64 = q('DABTS/64');
+  if (q64 && q64.lpo === '202605219') {
+    db.prepare('UPDATE quotations SET lpo=?, po_no=? WHERE id=?').run('202605347', '202605347', q64.id);
+    db.prepare("UPDATE invoices SET lpo='202605347' WHERE quotation_id=? AND status<>'cancelled'").run(q64.id);
+    log.run(Date.now(), null, 'LPO replaced', 'quotation', q64.id, 'DABTS/64: LPO 202605219 (cancelled) -> 202605347');
+    done++;
+  } else if (q64) console.warn('[fix] DABTS/64 does not carry LPO 202605219: left unchanged');
+  if (done) db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(KEY, `done ${done}`);
+}
+
 /** An invoice (and its credit note) always belongs to the same customer as its quotation: after the customer of a quotation
  *  is corrected, invoices already issued follow. Returns the number of invoices changed. */
 export function syncInvoiceClients(db, user = null) {
@@ -381,6 +414,7 @@ function migrate(db) {
     db.exec("UPDATE quotations SET po_no=lpo WHERE lpo<>'' AND lower(lpo) NOT LIKE '%pending%'");
   }
   fixInvoiceDates(db);
+  fixLpoCorrections(db);
   syncInvoiceClients(db);
   addCol(db, 'partner_loans', 'settled_on', "TEXT NOT NULL DEFAULT ''"); // '' = still open
   addCol(db, 'partner_loans', 'settled_by', 'INTEGER');

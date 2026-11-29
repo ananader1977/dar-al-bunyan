@@ -247,3 +247,40 @@ test('statement of account leaves out invoices without an LPO unless asked', asy
     assert.throws(() => svc.statementData({ ...base, ids: [without.id] }), /LPO/);
   } finally { await t.close(); }
 });
+
+test('one-off correction: DABTS/23 and invoice 98/26 to 2,300, and DABTS/64 takes LPO 202605347', async () => {
+  const { openDb } = await import('../src/db.js');
+  const fsx = await import('node:fs');
+  const file = `/tmp/dab-lpo-test-${process.pid}.db`;
+  for (const e of ['', '-wal', '-shm']) fsx.rmSync(file + e, { force: true });
+  const t = await startTestApp({ dbPath: file });
+  try {
+    await t.login('admin');
+    const mk = async (lpo) => { const q = (await t.call('admin', 'POST', '/api/app/quotations', t.quote({ lpo }))).body.quotation; for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q.id}/${to}`); return q; };
+    const a = await mk('202604051'), b = await mk('202605219');
+    const ia = (await t.call('admin', 'POST', `/api/app/quotations/${a.id}/invoice`, {})).body.invoice;
+    const ib = (await t.call('admin', 'POST', `/api/app/quotations/${b.id}/invoice`, {})).body.invoice;
+    const db = t.ctx.db;
+    db.prepare('UPDATE quotations SET number=? WHERE id=?').run('DABTS/23', a.id);
+    db.prepare('UPDATE quotations SET number=? WHERE id=?').run('DABTS/64', b.id);
+    db.prepare('UPDATE invoices SET number=? WHERE id=?').run('DABTS/98/26', ia.id);
+    // put DABTS/23 and its invoice in the state described: one line of 2,350.00
+    db.prepare('DELETE FROM quote_lines WHERE quotation_id=?').run(a.id);
+    db.prepare("INSERT INTO quote_lines(quotation_id,pos,description,qty,unit,unit_price,unit_cost,amount,cost) VALUES(?,1,'Job',1,'Job',2350,750,2350,750)").run(a.id);
+    db.prepare('UPDATE quotations SET subtotal=2350,discount=0,discount_pct=0,net=2350,vat=117.5,total=2467.5 WHERE id=?').run(a.id);
+    db.prepare('DELETE FROM invoice_lines WHERE invoice_id=?').run(ia.id);
+    db.prepare("INSERT INTO invoice_lines(invoice_id,pos,description,qty,unit,unit_price,amount) VALUES(?,1,'Job',1,'Job',2350,2350)").run(ia.id);
+    db.prepare('UPDATE invoices SET net=2350,vat=117.5,total=2467.5 WHERE id=?').run(ia.id);
+    db.prepare("DELETE FROM settings WHERE key='fix_lpo_corrections_2026_11_30'").run();
+    const again = openDb(file);
+    const qa = again.prepare('SELECT net,vat,total FROM quotations WHERE id=?').get(a.id);
+    const ina = again.prepare('SELECT net,vat,total FROM invoices WHERE id=?').get(ia.id);
+    assert.deepEqual({ ...qa }, { net: 2300, vat: 115, total: 2415 });
+    assert.deepEqual({ ...ina }, { net: 2300, vat: 115, total: 2415 });
+    assert.equal(again.prepare('SELECT amount FROM invoice_lines WHERE invoice_id=?').get(ia.id).amount, 2300);
+    const qb = again.prepare('SELECT lpo,po_no FROM quotations WHERE id=?').get(b.id);
+    assert.equal(qb.lpo, '202605347'); assert.equal(qb.po_no, '202605347');
+    assert.equal(again.prepare('SELECT lpo FROM invoices WHERE id=?').get(ib.id).lpo, '202605347');
+    again.close();
+  } finally { await t.close(); }
+});
