@@ -4,7 +4,8 @@ import { HttpError } from './http.js';
 import { tx, COST_TYPES } from './db.js';
 import { round2, dateKey, parseDateKey } from './time.js';
 import { clampStr, isEmail } from './util.js';
-import { quotationPdf, invoicePdf, creditNotePdf, jobCompletionPdf } from './docs.js';
+import { quotationPdf, invoicePdf, creditNotePdf, jobCompletionPdf, imagePagePdf, noticePdf } from './docs.js';
+import { mergePdfs } from './pdfmerge.js';
 
 const STATUSES = ['draft', 'pending', 'approved', 'rejected', 'sent', 'accepted', 'declined'];
 const EDITABLE = new Set(['draft', 'rejected']);
@@ -307,23 +308,41 @@ export function createService(ctx) {
     const d = quoteDetail(id);
     return quotationPdf(d.quotation, d.lines, d.client, S());
   }
-  /** One PDF for a quotation: its invoice first (if any), then the job completion report, then the quotation. */
-  function packPdfBuffer(id, { date, contact } = {}) {
+  /** One PDF for a quotation: invoice (if any), job completion report, the attachments ticked as LPO, then the quotation. */
+  async function packPdfBuffer(id, { date, contact } = {}) {
     const d = quoteDetail(id);
     const q = d.quotation;
     const s = { ...S(), __raw: true };
-    const parts = [];
-    if (d.invoice) { const iv = invoiceDetail(d.invoice.id); parts.push(invoicePdf(iv.invoice, iv.lines, iv.client, s, { payLink: null, generatedAt: ctx.now() })); }
+    const head = [];
+    if (d.invoice) { const iv = invoiceDetail(d.invoice.id); head.push(invoicePdf(iv.invoice, iv.lines, iv.client, s, { payLink: null, generatedAt: ctx.now() })); }
     if (['approved', 'sent', 'accepted'].includes(q.status)) {
       const c = d.client || {};
-      parts.push(jobCompletionPdf({
+      head.push(jobCompletionPdf({
         date: isoDate(date, today()), project: q.site || q.subject, lpo: q.lpo, number: q.number, manualNo: q.manual_no, subject: q.subject,
         contact: clampStr(contact, 120) || [c.contact, c.phone].filter(Boolean).join(', '),
         lines: d.lines.map((l) => ({ description: l.description, qty: l.qty, unit: l.unit })),
       }, s));
     }
-    parts.push(quotationPdf(q, d.lines, d.client, s));
-    return parts[0].append(...parts.slice(1)).toBuffer();
+    const lpos = [];
+    for (const a of db.prepare("SELECT * FROM attachments WHERE entity='quotation' AND entity_id=? AND is_lpo=1 ORDER BY id").all(q.id)) {
+      try {
+        if (a.storage === 'link') throw new Error('it is a Drive link, not an uploaded file');
+        const buf = await ctx.storage.read(a);
+        if (/pdf/i.test(a.mime) || /\.pdf$/i.test(a.name) || buf.subarray(0, 5).toString('latin1') === '%PDF-') lpos.push(mergePdfs([buf]));
+        else lpos.push(imagePagePdf(buf, s));
+      } catch (e) {
+        lpos.push(noticePdf(`LPO attachment "${a.name}" could not be added to this pack (${e.message === 'encrypted' ? 'the PDF is password-protected' : e.message}). Print it separately.`, s));
+      }
+    }
+    const first = head.length ? head[0].append(...head.slice(1)).toBuffer() : null;
+    const last = quotationPdf(q, d.lines, d.client, { ...s, __raw: false });
+    return mergePdfs([first, ...lpos, last].filter(Boolean));
+  }
+  async function setAttachmentLpo(id, on) {
+    const a = getAttachment(id);
+    if (a.entity !== 'quotation') bad('Only quotation attachments can be marked as the LPO.');
+    db.prepare('UPDATE attachments SET is_lpo=? WHERE id=?').run(on ? 1 : 0, a.id);
+    return listAttachments(a.entity, a.entity_id);
   }
   function jcrPdfBuffer(id, { date, contact } = {}) {
     const d = quoteDetail(id);
@@ -742,7 +761,7 @@ export function createService(ctx) {
 
   // ---------- attachments ----------
   function listAttachments(entity, id) {
-    return db.prepare('SELECT a.id,a.name,a.mime,a.size,a.storage,a.link,a.created_at,u.name uploaded_by_name FROM attachments a LEFT JOIN users u ON u.id=a.uploaded_by WHERE entity=? AND entity_id=? ORDER BY a.id').all(entity, Number(id));
+    return db.prepare('SELECT a.id,a.name,a.mime,a.size,a.storage,a.link,a.is_lpo,a.created_at,u.name uploaded_by_name FROM attachments a LEFT JOIN users u ON u.id=a.uploaded_by WHERE entity=? AND entity_id=? ORDER BY a.id').all(entity, Number(id));
   }
   function entityExists(entity, id) {
     const table = { quotation: 'quotations', invoice: 'invoices', expense: 'expenses' }[entity];
@@ -791,7 +810,7 @@ export function createService(ctx) {
     audit, listTrash, restoreTrash, purgeTrash, getExpense, reviewExpense, setJobPaid, creditDetail, createCreditNote, creditPdfBuffer, sendCreditNote,
     partners, savePayment, saveLoan, settleLoan, reopenLoan, deletePayment, deleteLoan,
     upsertClient, updateClient, deleteClient, saveProduct,
-    getQuote, quoteDetail, jcrPdfBuffer, listQuotes, saveQuote, submitQuote, decideQuote, sendQuote, closeQuote, reopenQuote, deleteQuote, deleteInvoice, deleteProduct, deleteExpense, clientUsage, duplicateQuote, quotePdfBuffer, packPdfBuffer, totals,
+    getQuote, quoteDetail, jcrPdfBuffer, listQuotes, saveQuote, submitQuote, decideQuote, sendQuote, closeQuote, reopenQuote, deleteQuote, deleteInvoice, deleteProduct, deleteExpense, clientUsage, duplicateQuote, quotePdfBuffer, packPdfBuffer, setAttachmentLpo, totals,
     getInvoice, createInvoice, invoiceDetail, invoicePdfBuffer, sendInvoice, markPaid, setInvoiceStatus, onlinePaid, publicInvoice,
     saveExpense, listExpenses, finance, dashboard,
     listAttachments, addAttachment, getAttachment, removeAttachment, setSetting,

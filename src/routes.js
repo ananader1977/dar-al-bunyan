@@ -165,6 +165,10 @@ export function registerRoutes(app, ctx) {
     if (a.storage === 'link') return res.redirect(a.link);
     res.send(await ctx.storage.read(a), a.mime, 200, { 'Content-Disposition': `${req.query.download === '1' ? 'attachment' : 'inline'}; filename="${a.name.replace(/[^\w.-]/g, '_')}"` });
   });
+  app.post('/api/app/attachments/:id/lpo', U, async (req, res) => {
+    const b = await req.json();
+    res.json({ attachments: await svc.setAttachmentLpo(id(req), !!b.value) });
+  });
   app.delete('/api/app/attachments/:id', U, async (req, res) => {
     const a = svc.getAttachment(id(req));
     if (req.user.role !== 'admin' && a.uploaded_by !== req.user.id) throw new HttpError(403, 'You can only remove files you added.');
@@ -185,10 +189,10 @@ export function registerRoutes(app, ctx) {
     const q = svc.getQuote(id(req));
     res.send(svc.jcrPdfBuffer(q.id, { date: req.query.date, contact: req.query.contact }), 'application/pdf', 200, pdfHeaders(`JCR-${q.number}.pdf`, req.query.download === '1'));
   });
-  app.get('/api/app/quotations/:id/pack', U, (req, res) => {
+  app.get('/api/app/quotations/:id/pack', U, async (req, res) => {
     const d = svc.quoteDetail(id(req));
     const name = `Quotation-${d.quotation.number}${d.invoice ? `_Invoice-${d.invoice.number}` : ''}.pdf`;
-    res.send(svc.packPdfBuffer(d.quotation.id, { date: req.query.date, contact: req.query.contact }), 'application/pdf', 200, pdfHeaders(name, req.query.download === '1'));
+    res.send(await svc.packPdfBuffer(d.quotation.id, { date: req.query.date, contact: req.query.contact }), 'application/pdf', 200, pdfHeaders(name, req.query.download === '1'));
   });
   app.get('/api/app/invoices/:id/pdf', U, (req, res) => {
     const inv = svc.getInvoice(id(req));

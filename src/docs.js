@@ -375,3 +375,51 @@ export function invoicePdf(inv, lines, client, s, { payLink, generatedAt = Date.
   });
   return s.__raw ? pdf : pdf.toBuffer();
 }
+
+/** One A4 page showing an uploaded photo / scan (JPEG or PNG), scaled to fit, honouring the phone's EXIF rotation. */
+export function imagePagePdf(buf, s) {
+  const pdf = new Pdf({ title: 'LPO', author: s.company_name });
+  let img, rot = 1;
+  if (buf[0] === 0xff && buf[1] === 0xd8) {
+    let pos = 2, w = 0, h = 0, comps = 3;
+    while (pos < buf.length) {
+      if (buf[pos] !== 0xff) { pos++; continue; }
+      const mk = buf[pos + 1];
+      if (mk === 0xd8 || mk === 0x01 || (mk >= 0xd0 && mk <= 0xd7) || mk === 0xff) { pos += mk === 0xff ? 1 : 2; continue; }
+      const len = buf.readUInt16BE(pos + 2);
+      if (mk === 0xe1 && buf.toString('latin1', pos + 4, pos + 8) === 'Exif') { // orientation tag
+        const t = pos + 10, le = buf.toString('latin1', t, t + 2) === 'II';
+        const u16 = (o) => (le ? buf.readUInt16LE(o) : buf.readUInt16BE(o)), u32 = (o) => (le ? buf.readUInt32LE(o) : buf.readUInt32BE(o));
+        const ifd = t + u32(t + 4), n = u16(ifd);
+        for (let i = 0; i < n; i++) if (u16(ifd + 2 + i * 12) === 0x0112) rot = u16(ifd + 2 + i * 12 + 8);
+      }
+      if (mk >= 0xc0 && mk <= 0xcf && mk !== 0xc4 && mk !== 0xc8 && mk !== 0xcc) { h = buf.readUInt16BE(pos + 5); w = buf.readUInt16BE(pos + 7); comps = buf[pos + 9]; break; }
+      pos += 2 + len;
+    }
+    if (!w || !h) throw new Error('unreadable JPEG');
+    if (comps === 4) throw new Error('CMYK JPEG is not supported');
+    img = { jpeg: buf, width: w, height: h, components: comps };
+  } else img = decodePng(buf);
+  const swap = rot >= 5 && rot <= 8;
+  const iw = swap ? img.height : img.width, ih = swap ? img.width : img.height;
+  const maxW = PAGE_W - 60, maxH = PAGE_H - 60;
+  const k = Math.min(maxW / iw, maxH / ih);
+  const w = iw * k, h = ih * k, x = (PAGE_W - w) / 2, y = (PAGE_H - h) / 2;
+  // draw upright: rotate about the image centre according to the EXIF orientation (1 normal, 3 = 180, 6 = 90 cw, 8 = 90 ccw)
+  const reg = (img.width * k) , regH = (img.height * k);
+  const cx = x + w / 2, cy = PAGE_H - (y + h / 2);
+  const ang = rot === 3 ? Math.PI : rot === 6 ? -Math.PI / 2 : rot === 8 ? Math.PI / 2 : 0;
+  const c = Math.cos(ang), sn = Math.sin(ang);
+  let entry = pdf.images.find((e) => e.src === img);
+  if (!entry) { entry = { src: img, name: `Im${pdf.images.length + 1}` }; pdf.images.push(entry); }
+  const f = (n) => Math.round(n * 1000) / 1000;
+  pdf.cur.push(`q ${f(c * reg)} ${f(sn * reg)} ${f(-sn * regH)} ${f(c * regH)} ${f(cx - (c * reg - sn * regH) / 2)} ${f(cy - (sn * reg + c * regH) / 2)} cm /${entry.name} Do Q`);
+  return pdf.toBuffer();
+}
+
+/** A page with a short note, used in the print-all pack when an attachment cannot be merged. */
+export function noticePdf(message, s) {
+  const pdf = new Pdf({ title: 'Notice', author: s.company_name });
+  pdf.wrap(message, PAGE_W - 120, 12).forEach((line, i) => pdf.text(line, 60, 120 + i * 18, { size: 12 }));
+  return pdf.toBuffer();
+}

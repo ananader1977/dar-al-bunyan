@@ -126,7 +126,7 @@ export class Pdf {
     let next = 6 + nPages * 2;
     const imgObjs = [];
     for (const e of this.images) {
-      const { width, height, rgb, alpha } = e.src;
+      const { width, height, rgb, alpha } = e.src; // (JPEG sources carry the raw file instead of rgb)
       const smaskNo = alpha ? next++ : null;
       const imgNo = next++;
       imgObjs.push({ e, smaskNo, imgNo, width, height, rgb, alpha });
@@ -143,6 +143,7 @@ export class Pdf {
       add(Buffer.concat([Buffer.from(`<< ${dict} /Length ${data.length} /Filter /FlateDecode >>\nstream\n`, 'latin1'), data, Buffer.from('\nendstream', 'latin1')]));
     };
     for (const o of imgObjs) {
+      if (o.e.src.jpeg) { const j = o.e.src; add(Buffer.concat([Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${j.width} /Height ${j.height} /ColorSpace ${j.components === 1 ? '/DeviceGray' : '/DeviceRGB'} /BitsPerComponent 8 /Filter /DCTDecode /Length ${j.jpeg.length} >>\nstream\n`, 'latin1'), j.jpeg, Buffer.from('\nendstream', 'latin1')])); continue; }
       if (o.alpha) stream(`/Type /XObject /Subtype /Image /Width ${o.width} /Height ${o.height} /ColorSpace /DeviceGray /BitsPerComponent 8`, o.alpha);
       stream(`/Type /XObject /Subtype /Image /Width ${o.width} /Height ${o.height} /ColorSpace /DeviceRGB /BitsPerComponent 8${o.alpha ? ` /SMask ${o.smaskNo} 0 R` : ''}`, o.rgb);
     }

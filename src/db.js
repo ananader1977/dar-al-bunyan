@@ -350,6 +350,7 @@ function migrate(db) {
   addCol(db, 'partner_loans', 'settled_by', 'INTEGER');
   addCol(db, 'quotations', 'remarks', "TEXT NOT NULL DEFAULT ''"); // internal remarks, never printed
   addCol(db, 'expenses', 'status', "TEXT NOT NULL DEFAULT 'approved'"); // pending / approved / returned
+  addCol(db, 'attachments', 'is_lpo', 'INTEGER NOT NULL DEFAULT 0');
   addCol(db, 'expenses', 'review_note', "TEXT NOT NULL DEFAULT ''");
   addCol(db, 'expenses', 'approved_by', 'INTEGER');
   addCol(db, 'expenses', 'approved_at', 'INTEGER');

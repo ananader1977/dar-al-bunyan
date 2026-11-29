@@ -65,7 +65,7 @@ test('print-all pack: invoice, then job completion report, then quotation', asyn
     for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q.id}/${to}`);
     const inv = await t.call('admin', 'POST', `/api/app/quotations/${q.id}/invoice`, {});
     const fs = await import('node:fs');
-    const buf = t.ctx.service.packPdfBuffer(q.id, { date: '2026-10-20' });
+    const buf = await t.ctx.service.packPdfBuffer(q.id, { date: '2026-10-20' });
     assert.equal(buf.subarray(0, 5).toString(), '%PDF-');
     fs.writeFileSync('/tmp/pack-sample.pdf', buf);
     try {
@@ -87,8 +87,51 @@ test('print-all pack works before an invoice exists', async () => {
     for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q.id}/${to}`);
     const r = await t.call('admin', 'GET', `/api/app/quotations/${q.id}/pack`);
     assert.equal(r.status, 200);
-    const buf = t.ctx.service.packPdfBuffer(q.id, {});
+    const buf = await t.ctx.service.packPdfBuffer(q.id, {});
     assert.equal(buf.subarray(0, 5).toString(), '%PDF-');
     assert.equal((buf.toString('latin1').match(/\/Type \/Page /g) || []).length, 2); // JCR + quotation
+  } finally { await t.close(); }
+});
+
+test('print-all pack: attachments ticked as LPO go between the JCR and the quotation', async () => {
+  const { Pdf } = await import('../src/pdf.js');
+  const t = await startTestApp();
+  try {
+    await t.login('admin');
+    const q = (await t.call('admin', 'POST', '/api/app/quotations', t.quote({ lpo: '202603430' }))).body.quotation;
+    for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q.id}/${to}`);
+    const lpoPdf = new Pdf(); lpoPdf.text('CLIENT LPO SCAN PAGE', 100, 100); lpoPdf.newPage().text('LPO SECOND PAGE', 100, 100);
+    const up = (name, mime, data) => t.call('admin', 'POST', '/api/app/attachments', { entity: 'quotation', id: q.id, name, mime, data });
+    const a1 = (await up('lpo.pdf', 'application/pdf', lpoPdf.toBuffer().toString('base64'))).body;
+    const a2 = (await up('site-photo.jpg', 'image/jpeg', '%JPG%')).body;
+    const a3 = (await up('bad.pdf', 'application/pdf', Buffer.from('not a pdf').toString('base64'))).body;
+    const ids = a3.attachments.map((x) => x.id);
+    // nothing ticked yet: pack is JCR + quotation only
+    assert.equal((await t.ctx.service.packPdfBuffer(q.id, {})).toString('latin1').match(/\/Type \/Page\b(?!s)/g).length, 2);
+    assert.equal(a3.attachments[0].is_lpo, 0);
+    await t.call('admin', 'POST', `/api/app/attachments/${ids[0]}/lpo`, { value: true });
+    await t.call('admin', 'POST', `/api/app/attachments/${ids[1]}/lpo`, { value: true });   // a "photo" that is not a real image -> notice page
+    await t.call('admin', 'POST', `/api/app/attachments/${ids[2]}/lpo`, { value: true });   // a broken pdf -> notice page
+    const buf = await t.ctx.service.packPdfBuffer(q.id, { date: '2026-10-20' });
+    const fs = await import('node:fs');
+    fs.writeFileSync('/tmp/pack-lpo-sample.pdf', buf);
+    assert.equal((buf.toString('latin1').match(/\/Type \/Page\b(?!s)/g) || []).length, 2 + 2 + 1 + 1);
+    try {
+      const cp = await import('node:child_process');
+      const txt = cp.execFileSync('pdftotext', ['-layout', '/tmp/pack-lpo-sample.pdf', '-'], { encoding: 'utf8' });
+      const j = txt.indexOf('JOB COMPLETION REPORT'), l = txt.indexOf('CLIENT LPO SCAN PAGE'), qq = txt.indexOf('QUOTATION FOR');
+      assert.ok(j >= 0 && j < l && l < qq, 'order: JCR, LPO, quotation');
+      assert.ok(txt.includes('could not be added'));
+    } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    // a real JPEG goes in as an image page
+    const jpg = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAoADwDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDCooorzj7EKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigD/2Q==', 'base64');
+    const a4 = (await up('scan.jpg', 'image/jpeg', jpg.toString('base64'))).body.attachments.at(-1);
+    await t.call('admin', 'POST', `/api/app/attachments/${ids[0]}/lpo`, { value: false });
+    await t.call('admin', 'POST', `/api/app/attachments/${ids[1]}/lpo`, { value: false });
+    await t.call('admin', 'POST', `/api/app/attachments/${ids[2]}/lpo`, { value: false });
+    await t.call('admin', 'POST', `/api/app/attachments/${a4.id}/lpo`, { value: true });
+    const buf2 = await t.ctx.service.packPdfBuffer(q.id, {});
+    assert.equal((buf2.toString('latin1').match(/\/Type \/Page\b(?!s)/g) || []).length, 3);
+    assert.ok(buf2.toString('latin1').includes('/DCTDecode'));
   } finally { await t.close(); }
 });

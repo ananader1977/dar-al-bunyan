@@ -213,6 +213,8 @@ export function attachmentsCard(entity, id, list, { canAdd = true, onChange } = 
   const renderList = (items) => ul.replaceChildren(...(items.length ? items.map((a) => h('li', {},
     h('div', {}, h('a', { href: `/api/app/attachments/${a.id}`, target: '_blank', rel: 'noopener' }, a.name),
       h('div', { class: 'small muted' }, [a.storage === 'drive' ? 'Google Drive' : a.storage === 'link' ? 'Drive link' : 'Server', a.size ? `${Math.ceil(a.size / 1024)} KB` : '', a.uploaded_by_name].filter(Boolean).join(' · '))),
+    entity === 'quotation' && a.storage !== 'link' ? h('label', { class: 'small lpotick', title: 'Included in Print all (PDF), between the job completion report and the quotation' },
+      h('input', { type: 'checkbox', checked: !!a.is_lpo, onchange: async (e) => { const r = await run(() => A('POST', `/attachments/${a.id}/lpo`, { value: e.target.checked }), e.target.checked ? 'Marked as LPO' : 'Unmarked'); if (r) render(r.attachments); else e.target.checked = !e.target.checked; } }), ' This is the LPO') : null,
     h('button', { class: 'btn danger sm', onclick: async () => { if (!confirm(`Remove ${a.name}?`)) return; const r = await run(() => A('DELETE', `/attachments/${a.id}`), 'Removed'); if (r) render(r.attachments); } }, 'Remove'))) : [h('li', { class: 'muted small' }, 'No files yet.')]));
   render(list);
   const file = h('input', { type: 'file', class: 'hide', onchange: async () => {
@@ -458,7 +460,7 @@ async function quoteDetail(el, id) {
   if (isAdmin() && ['approved', 'sent', 'accepted', 'declined', 'pending'].includes(q.status) && !d.invoice) buttons.push(h('button', { class: 'btn alt', onclick: () => confirm('Reopen this quotation as a draft? It will need approval again.') && act('reopen', {}, 'Reopened as draft') }, 'Reopen'));
   buttons.push(h('a', { class: 'btn alt', href: `/api/app/quotations/${q.id}/pdf`, target: '_blank', rel: 'noopener' }, 'View PDF'));
   if (['approved', 'sent', 'accepted'].includes(q.status)) buttons.push(h('button', { class: 'btn alt', onclick: () => jcrDialog(q, c) }, 'Job completion report'));
-  if (['approved', 'sent', 'accepted'].includes(q.status)) buttons.push(h('a', { class: 'btn alt', href: `/api/app/quotations/${q.id}/pack`, target: '_blank', rel: 'noopener', title: 'Invoice, then job completion report, then quotation, in one PDF' }, 'Print all (PDF)'));
+  if (['approved', 'sent', 'accepted'].includes(q.status)) buttons.push(h('a', { class: 'btn alt', href: `/api/app/quotations/${q.id}/pack`, target: '_blank', rel: 'noopener', title: 'Invoice, job completion report, the files ticked as LPO, then the quotation, in one PDF' }, 'Print all (PDF)'));
   buttons.push(h('button', { class: 'btn alt', onclick: async () => { const r = await run(() => A('POST', `/quotations/${q.id}/duplicate`, {}), 'Copy created'); if (r) go(`edit/${r.id}`); } }, 'Duplicate'));
   if (isAdmin()) buttons.push(h('button', { class: 'btn danger', onclick: async () => { if (await del.quote({ ...q, invoice_number: d.invoice?.number })) go('quotes'); } }, 'Delete quotation'));
 
