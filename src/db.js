@@ -432,6 +432,7 @@ function migrate(db) {
     addCol(db, 'quotations', 'po_no', "TEXT NOT NULL DEFAULT ''");
     db.exec("UPDATE quotations SET po_no=lpo WHERE lpo<>'' AND lower(lpo) NOT LIKE '%pending%'");
   }
+  db.exec("UPDATE quotations SET lpo='LPO Pending' WHERE trim(lpo)=''"); // a quotation without a customer LPO number is marked LPO Pending
   fixInvoiceDates(db);
   fixLpoCorrections(db);
   fixManualNumbers(db);

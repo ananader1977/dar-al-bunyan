@@ -255,7 +255,7 @@ export function createService(ctx) {
       // manual quotation: the number of the paper / outside quotation (text, e.g. DABTS/118/25); a number marks the quotation as manual
       const manualNo = body.manual_no === undefined ? (existing?.manual_no ?? '') : clampStr(body.manual_no, 60);
       const f = [clientId, subject, clampStr(body.site, 200), qDate, valid, discountPct, vatRate, t.subtotal, t.discount, t.net, t.vat, t.total, t.cost_total,
-        clampStr(body.lpo, 120), clampStr(body.terms ?? s.quote_terms, 4000), clampStr(body.notes, 4000),
+        clampStr(body.lpo, 120).trim() || 'LPO Pending', clampStr(body.terms ?? s.quote_terms, 4000), clampStr(body.notes, 4000),
         manualNo ? 1 : (existing?.manual_quotation ?? 0), manualNo,
         body.po_no === undefined ? (existing?.po_no ?? '') : clampStr(body.po_no, 120),
         body.remarks === undefined ? (existing?.remarks ?? '') : clampStr(body.remarks, 4000)];
@@ -375,7 +375,7 @@ export function createService(ctx) {
     const q = getQuote(id);
     if (!['approved', 'sent', 'accepted', 'declined'].includes(q.status)) bad('Only approved or sent quotations can be marked accepted or declined.');
     if (!accepted && db.prepare("SELECT 1 FROM invoices WHERE quotation_id=? AND status<>'cancelled'").get(q.id)) bad('This quotation has an invoice. An administrator must cancel the invoice first.');
-    setStatus(q.id, accepted ? 'accepted' : 'declined', { closed_at: isoDate(date, today()), ...(lpo !== undefined && accepted ? { lpo: clampStr(lpo, 120) } : {}) });
+    setStatus(q.id, accepted ? 'accepted' : 'declined', { closed_at: isoDate(date, today()), ...(lpo !== undefined && accepted ? { lpo: clampStr(lpo, 120).trim() || 'LPO Pending' } : {}) });
     event(q.id, user, accepted ? 'accepted by customer' : 'declined by customer', clampStr(note, 500));
     return getQuote(q.id);
   }

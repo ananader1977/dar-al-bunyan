@@ -146,7 +146,7 @@ export function renderPdf(doc, s) {
 export function quotationPdf(q, lines, client, s) {
   return renderPdf({
     title: 'QUOTATION', number: q.number, toLabel: 'QUOTATION FOR', signature: true,
-    meta: [['Date', fmtDay(q.quote_date)], ['Valid until', fmtDay(q.valid_until)], ['Site', q.site || '-'], ['Client LPO', q.lpo || '-']],
+    meta: [['Date', fmtDay(q.quote_date)], ['Valid until', fmtDay(q.valid_until)], ['Site', q.site || '-'], ['Client LPO', /^lpo pending$/i.test(q.lpo || '') ? '-' : q.lpo || '-']],
     client, subject: q.subject, lines,
     totals: { subtotal: q.subtotal, discount: q.discount, discount_pct: q.discount_pct, net: q.net, vat_rate: q.vat_rate, vat: q.vat, total: q.total },
     blocks: [['Terms and conditions', q.terms], ['Notes', q.notes]],

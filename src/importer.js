@@ -304,7 +304,7 @@ export function importQuotationsSheet(ctx, buf, user = null, { dry = false } = {
     const manual = r.manualNo ? true : r.manual !== null ? r.manual : !r.number;
     const qid = Number(db.prepare(`INSERT INTO quotations(number,client_id,subject,site,quote_date,valid_until,status,discount_pct,vat_rate,subtotal,discount,net,vat,total,cost_total,lpo,terms,notes,manual_quotation,manual_no,po_no,remarks,created_by,submitted_at,closed_at,created_at,updated_at)
       VALUES(?,?,?,?,?,?,?,0,?,?,0,?,?,?,?,?,?,'',?,?,?,?,?,?,?,?,?)`).run(number, cid, subject, r.site, r.date, addDaysIso(r.date, Number(s.quote_validity_days) || 30), st, r.vatRate, t.subtotal, t.net, t.vat, t.total, t.cost_total,
-      r.lpo, s.quote_terms, manual ? 1 : 0, r.manualNo || '', r.po || '', r.remarks, r.creator, st === 'pending' ? ctx.now() : null, closing ? r.date : null, ctx.now(), ctx.now()).lastInsertRowid);
+      r.lpo || 'LPO Pending', s.quote_terms, manual ? 1 : 0, r.manualNo || '', r.po || '', r.remarks, r.creator, st === 'pending' ? ctx.now() : null, closing ? r.date : null, ctx.now(), ctx.now()).lastInsertRowid);
     setLines(qid, subject, t.net, t.cost_total);
     ev(qid, `${manual ? 'manual quotation ' : ''}added from the Excel sheet (row ${r.line}), status ${st}`);
     out.created++;
@@ -317,7 +317,7 @@ export function importQuotationsSheet(ctx, buf, user = null, { dry = false } = {
       const find = (r) => {
         if (r.number) return db.prepare('SELECT * FROM quotations WHERE number=?').get(r.number);
         // no number: an identical quotation (same date, net, subject, site, LPO) is the same job, not a new one
-        return db.prepare('SELECT * FROM quotations WHERE quote_date=? AND ABS(net-?)<0.005 AND lower(subject)=lower(?) AND lower(site)=lower(?) AND lower(lpo)=lower(?)').get(r.date, r.net, subjectOf(r), r.site, r.lpo || '');
+        return db.prepare('SELECT * FROM quotations WHERE quote_date=? AND ABS(net-?)<0.005 AND lower(subject)=lower(?) AND lower(site)=lower(?) AND lower(lpo)=lower(?)').get(r.date, r.net, subjectOf(r), r.site, r.lpo || 'LPO Pending');
       };
       const fresh = [];
       for (const r of recs) {

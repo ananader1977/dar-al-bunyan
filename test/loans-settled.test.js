@@ -308,3 +308,22 @@ test('one-off correction of manual quotation numbers to the purchase-order numbe
     again.close();
   } finally { await t.close(); }
 });
+
+test('a quotation without a customer LPO is marked LPO Pending, new and existing', async () => {
+  const { openDb } = await import('../src/db.js');
+  const fsx = await import('node:fs');
+  const file = `/tmp/dab-lpopending-test-${process.pid}.db`;
+  for (const e of ['', '-wal', '-shm']) fsx.rmSync(file + e, { force: true });
+  const t = await startTestApp({ dbPath: file });
+  try {
+    await t.login('admin');
+    const a = (await t.call('admin', 'POST', '/api/app/quotations', t.quote({ lpo: '' }))).body.quotation;
+    assert.equal(a.lpo, 'LPO Pending');
+    const b = (await t.call('admin', 'POST', '/api/app/quotations', t.quote({ lpo: '12345' }))).body.quotation;
+    assert.equal(b.lpo, '12345');
+    t.ctx.db.prepare("UPDATE quotations SET lpo='' WHERE id=?").run(b.id); // an existing quotation with an empty LPO
+    const again = openDb(file);
+    assert.equal(again.prepare('SELECT lpo FROM quotations WHERE id=?').get(b.id).lpo, 'LPO Pending');
+    again.close();
+  } finally { await t.close(); }
+});
