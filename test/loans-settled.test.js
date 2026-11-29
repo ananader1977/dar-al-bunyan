@@ -78,3 +78,17 @@ test('print-all pack: invoice, then job completion report, then quotation', asyn
     assert.equal((await t.call('admin', 'GET', `/api/app/quotations/${q.id}/pack`)).status, 200);
   } finally { await t.close(); }
 });
+
+test('print-all pack works before an invoice exists', async () => {
+  const t = await startTestApp();
+  try {
+    await t.login('admin');
+    const q = (await t.call('admin', 'POST', '/api/app/quotations', t.quote({}))).body.quotation;
+    for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q.id}/${to}`);
+    const r = await t.call('admin', 'GET', `/api/app/quotations/${q.id}/pack`);
+    assert.equal(r.status, 200);
+    const buf = t.ctx.service.packPdfBuffer(q.id, {});
+    assert.equal(buf.subarray(0, 5).toString(), '%PDF-');
+    assert.equal((buf.toString('latin1').match(/\/Type \/Page /g) || []).length, 2); // JCR + quotation
+  } finally { await t.close(); }
+});
