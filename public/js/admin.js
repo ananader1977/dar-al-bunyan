@@ -329,6 +329,8 @@ function lpoKpi(m = { count: 0, net: 0 }) {
 /** The same statistics on the dashboard, the Expenses page and the Financial report, in two groups. */
 export function shareKpis(f, { extra = [], lpoCard = false } = {}) {
   const t = f.totals, P = f.partners;
+  // the profit-share cards stay green and never go below zero: until collections cover the costs there is nothing to share (the real figure is in the tooltip)
+  const share = (val, label) => h('div', { class: 'kpi green', title: val < 0 ? `Collections have not covered the costs yet: ${money(val)}` : '' }, h('b', {}, money(Math.max(0, val))), h('span', {}, label));
   const k = (cls, val, label) => h('div', { class: `kpi${cls ? ' ' + cls : ''}${val < 0 ? ' neg' : ''}` }, h('b', {}, money(val)), h('span', {}, label));
   return h('div', { class: 'kgroups' },
     h('div', { class: 'kgroup' }, h('h3', {}, 'Business'), h('div', { class: 'kpis' },
@@ -339,9 +341,9 @@ export function shareKpis(f, { extra = [], lpoCard = false } = {}) {
         : k('', t.revenueWaiting, t.jobsWaiting ? `Waiting for customer payment · ${t.jobsWaiting} job(s), profit ${num2(t.profitWaiting)}` : 'Waiting for customer payment: none'),
       ...extra)),
     h('div', { class: 'kgroup' }, h('h3', {}, 'Partners (jobs the customer has paid)'), h('div', { class: 'kpis' },
-      k('green', t.payable, 'Profit to share as per collection'),
-      k('', t.a, `${P.a} · ${P.aShare}% of profit`),
-      k('', t.bGross, `${P.b} · ${P.bShare}% of profit`),
+      share(t.payable, 'Profit to share as per collection'),
+      share(t.a, `${P.a} · ${P.aShare}% of profit`),
+      share(t.bGross, `${P.b} · ${P.bShare}% of profit`),
       k('red', t.loans, `Personal loans taken by ${P.b}`),
       k('red', t.payBackA, `To pay back to ${P.a}: costs ${num2(t.costsBack)} + loans ${num2(t.loans)}`))));
 }
