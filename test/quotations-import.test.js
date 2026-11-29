@@ -65,10 +65,11 @@ test('quotations sheet: update by Number, add new ones with generated numbers, f
     assert.equal(b.invoicesFixed.length, 1); assert.equal(b.invoicesFixed[0].old.total, 1050);
     assert.equal(db.prepare('SELECT total FROM invoices WHERE id=?').get(inv2).total, 2100, 'untouched invoice stays');
 
-    // the import no longer assumes accepted jobs are paid: a job is paid only through its invoice or a recorded payment
-    assert.equal(b.markedPaid, 0);
-    assert.equal(db.prepare("SELECT COUNT(*) n FROM quotations WHERE paid_at IS NOT NULL").get().n, 0);
-    assert.equal(db.prepare('SELECT status FROM invoices WHERE id=?').get(inv1).status, 'issued');
+    // accepted jobs count as paid (partners' profit share); declined and sent ones do not
+    assert.equal(b.markedPaid, 4);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM quotations WHERE status='accepted' AND paid_at IS NOT NULL").get().n, 4);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM quotations WHERE status<>'accepted' AND paid_at IS NOT NULL").get().n, 0);
+    assert.equal(db.prepare('SELECT status FROM invoices WHERE id=?').get(inv1).status, 'paid');
 
     // accepted jobs without expenses get one approved Material expense = estimated cost
     assert.equal(b.expensesAdded, 4);

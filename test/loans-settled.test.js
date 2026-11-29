@@ -347,26 +347,25 @@ test('finance report counts accepted jobs still waiting for the customer LPO', a
   } finally { await t.close(); }
 });
 
-test('one-off: paid flags set by an Excel import are removed, real payments are kept', async () => {
+test('one-off: paid flags removed by the short-lived correction are restored', async () => {
   const { openDb } = await import('../src/db.js');
   const fsx = await import('node:fs');
-  const file = `/tmp/dab-paidflags-test-${process.pid}.db`;
+  const file = `/tmp/dab-restore-test-${process.pid}.db`;
   for (const e of ['', '-wal', '-shm']) fsx.rmSync(file + e, { force: true });
   const t = await startTestApp({ dbPath: file });
   try {
     await t.login('admin');
-    const mk = async () => { const q = (await t.call('admin', 'POST', '/api/app/quotations', t.quote({ lpo: '1' }))).body.quotation; for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q.id}/${to}`); await t.call('admin', 'POST', `/api/app/quotations/${q.id}/accept`, { lpo: '1' }); return q; };
-    const a = await mk(), b = await mk(), c = await mk();
+    const q = (await t.call('admin', 'POST', '/api/app/quotations', t.quote({ lpo: '1' }))).body.quotation;
+    for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q.id}/${to}`);
+    await t.call('admin', 'POST', `/api/app/quotations/${q.id}/accept`, { lpo: '1' });
     const db = t.ctx.db;
-    db.prepare("UPDATE quotations SET paid_at='2026-01-01' WHERE id IN (?,?,?)").run(a.id, b.id, c.id); // a: import flag only
-    const ib = (await t.call('admin', 'POST', `/api/app/quotations/${b.id}/invoice`, {})).body.invoice; // b: unpaid invoice
-    const ic = (await t.call('admin', 'POST', `/api/app/quotations/${c.id}/invoice`, {})).body.invoice;
-    db.prepare("UPDATE invoices SET status='paid', paid_at='2026-02-01' WHERE id=?").run(ic.id); // c: really paid
-    db.prepare("DELETE FROM settings WHERE key='fix_paid_flags_2026_11_30'").run();
+    db.prepare('UPDATE quotations SET number=?, paid_at=NULL WHERE id=?').run('DABTS/55', q.id); // as the removed correction left it
+    db.prepare("INSERT INTO activity(ts,user_id,action,entity,entity_id,summary) VALUES(1,NULL,'paid flags removed','quotation',NULL,'1 accepted job(s) were flagged paid: DABTS/55')").run();
+    db.prepare("INSERT INTO settings(key,value) VALUES('fix_paid_flags_2026_11_30','done 1')").run();
+    db.prepare("DELETE FROM settings WHERE key='restore_paid_flags_2026_11_30'").run();
     const again = openDb(file);
-    const paid = (id) => again.prepare('SELECT paid_at FROM quotations WHERE id=?').get(id).paid_at;
-    assert.equal(paid(a.id), null); assert.equal(paid(b.id), null); assert.ok(paid(c.id));
-    assert.ok(ib.id);
+    assert.ok(again.prepare('SELECT paid_at FROM quotations WHERE id=?').get(q.id).paid_at);
+    assert.equal(again.prepare("SELECT 1 FROM settings WHERE key='fix_paid_flags_2026_11_30'").get(), undefined);
     again.close();
   } finally { await t.close(); }
 });
