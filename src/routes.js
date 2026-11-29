@@ -179,7 +179,7 @@ export function registerRoutes(app, ctx) {
   // ---------- invoices and credit notes ----------
   app.get('/api/app/invoices', U, (req, res) => {
     const st = ['issued', 'paid', 'cancelled'].includes(req.query.status) ? req.query.status : null;
-    res.json({ rows: db.prepare(`SELECT i.id,i.number,i.issue_date,i.due_date,i.total,i.net,i.vat,i.status,i.paid_at,i.sent_at,i.subject,c.name client_name,q.number quote_number,q.id quotation_id,
+    res.json({ rows: db.prepare(`SELECT i.id,i.number,i.issue_date,i.due_date,i.lpo,i.total,i.net,i.vat,i.status,i.paid_at,i.sent_at,i.subject,c.name client_name,q.number quote_number,q.id quotation_id,
       cn.id credit_id, cn.number credit_number
       FROM invoices i JOIN clients c ON c.id=i.client_id LEFT JOIN quotations q ON q.id=i.quotation_id LEFT JOIN credit_notes cn ON cn.invoice_id=i.id ${st ? 'WHERE i.status=?' : ''} ORDER BY i.issue_date DESC, i.id DESC`).all(...(st ? [st] : []) ) });
   });

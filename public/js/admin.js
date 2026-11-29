@@ -11,23 +11,28 @@ const muted = (t) => h('span', { class: 'muted' }, t);
 export const adminViews = {
   // ---------- invoices ----------
   async invoices(el) {
-    const st = { status: '' };
+    const st = { status: '', q: '' };
     const box = h('div', {});
-    const load = async () => {
-      const r = await A('GET', `/invoices?status=${st.status}`);
-      const tot = r.rows.filter((i) => i.status !== 'cancelled').reduce((a, i) => a + i.total, 0);
-      box.replaceChildren(r.rows.length ? h('div', { class: 'tablewrap' }, h('table', {},
-        h('thead', {}, h('tr', {}, h('th', {}, 'Invoice'), h('th', {}, 'Date'), h('th', {}, 'Customer / subject'), h('th', {}, 'Due'), h('th', {}, 'Status'), h('th', { class: 'num' }, 'Total'), isAdmin() ? h('th', {}) : null)),
-        h('tbody', {}, r.rows.map((i) => h('tr', { class: 'click', onclick: () => go(`invoice/${i.id}`) },
+    let all = [];
+    const paint = () => {
+      const term = st.q.trim().toLowerCase();
+      const rows = term ? all.filter((i) => [i.number, i.quote_number, i.client_name, i.subject, i.lpo, i.credit_number, i.status === 'issued' ? 'unpaid' : i.status].some((v) => String(v || '').toLowerCase().includes(term))) : all;
+      const live = rows.filter((i) => i.status !== 'cancelled');
+      const totNet = live.reduce((a, i) => a + i.net, 0), tot = live.reduce((a, i) => a + i.total, 0);
+      box.replaceChildren(rows.length ? h('div', { class: 'tablewrap' }, h('table', {},
+        h('thead', {}, h('tr', {}, h('th', {}, 'Invoice'), h('th', {}, 'Date'), h('th', {}, 'Customer / subject'), h('th', {}, 'Due'), h('th', {}, 'Status'), h('th', { class: 'num' }, 'Net'), h('th', { class: 'num' }, 'Total'), isAdmin() ? h('th', {}) : null)),
+        h('tbody', {}, rows.map((i) => h('tr', { class: 'click', onclick: () => go(`invoice/${i.id}`) },
           h('td', { class: 'nowrap' }, h('b', {}, i.number), h('div', { class: 'small muted' }, i.quote_number || '')), h('td', { class: 'nowrap' }, fmtDay(i.issue_date)),
           h('td', {}, h('b', {}, i.client_name), h('div', { class: 'small muted' }, i.subject)), h('td', { class: 'nowrap' }, fmtDay(i.due_date)),
           h('td', {}, i.credit_number ? badge('credited') : badge(overdue(i) ? 'overdue' : i.status), i.credit_number ? h('div', { class: 'small muted' }, i.credit_number) : i.sent_at ? h('div', { class: 'small muted' }, 'emailed') : null),
-          h('td', { class: 'num' }, h('b', {}, num2(i.total))),
+          h('td', { class: 'num' }, num2(i.net)), h('td', { class: 'num' }, h('b', {}, num2(i.total))),
           isAdmin() ? h('td', { class: 'center' }, locked(i) ? null : delButton(`invoice ${i.number}`, () => del.invoice(i), load)) : null))),
-        h('tfoot', {}, h('tr', {}, h('td', { colspan: 5 }, 'Total (excluding cancelled)'), h('td', { class: 'num' }, num2(tot)), isAdmin() ? h('td', {}) : null)))) : h('p', { class: 'muted' }, 'No invoices.'));
+        h('tfoot', {}, h('tr', {}, h('td', { colspan: 5 }, `Total of the ${rows.length} invoice${rows.length === 1 ? '' : 's'} shown (excluding cancelled)`), h('td', { class: 'num' }, num2(totNet)), h('td', { class: 'num' }, num2(tot)), isAdmin() ? h('td', {}) : null)))) : h('p', { class: 'muted' }, 'No invoices.'));
     };
+    const load = async () => { all = (await A('GET', `/invoices?status=${st.status}`)).rows; paint(); };
     const chips = h('div', { class: 'chips' }, [['', 'All'], ['issued', 'Unpaid'], ['paid', 'Paid'], ['cancelled', 'Cancelled / credited']].map(([k, l]) => h('button', { class: k === '' ? 'on' : '', onclick: (e) => { st.status = k; chips.querySelectorAll('button').forEach((b) => b.classList.remove('on')); e.target.classList.add('on'); load(); } }, l)));
     fill(el, h('div', { class: 'card' }, h('div', { class: 'actions' }, h('h2', {}, 'Invoices'), h('button', { class: 'btn alt', onclick: soaDialog }, 'Statement of account'), exportButton('invoices')),
+      h('div', { class: 'toolbar' }, h('input', { type: 'search', placeholder: 'Search invoice, quotation, customer, subject or LPO', oninput: (e) => { st.q = e.target.value; paint(); } })),
       h('p', { class: 'small muted' }, 'Create an invoice from an approved or accepted quotation. Once an invoice is emailed or paid it is final: to cancel it, issue a credit note.'), chips, box));
     await load();
   },
