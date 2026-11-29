@@ -222,3 +222,23 @@ test('correcting the customer of a quotation also corrects its invoices', async 
     assert.equal(d.client.name, 'Al Bonian FM');
   } finally { await t.close(); }
 });
+
+test('statement of account leaves out invoices without an LPO unless asked', async () => {
+  const t = await startTestApp();
+  try {
+    await t.login('admin');
+    const mk = async (lpo) => {
+      const q = (await t.call('admin', 'POST', '/api/app/quotations', t.quote({ lpo }))).body.quotation;
+      for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q.id}/${to}`);
+      const i = (await t.call('admin', 'POST', `/api/app/quotations/${q.id}/invoice`, { lpo })).body.invoice;
+      return i;
+    };
+    const withLpo = await mk('202601'), without = await mk(''), pending = await mk('pending');
+    const svc = t.ctx.service;
+    const ids = [withLpo.id, without.id, pending.id];
+    const base = { clientId: withLpo.client_id, ids, date: '2026-12-31' };
+    assert.equal(svc.statementData(base).rows.length, 1, 'default: only the invoice with an LPO');
+    assert.equal(svc.statementData({ ...base, includeNoLpo: true }).rows.length, 3);
+    assert.throws(() => svc.statementData({ ...base, ids: [without.id] }), /LPO/);
+  } finally { await t.close(); }
+});

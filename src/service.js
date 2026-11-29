@@ -444,14 +444,15 @@ export function createService(ctx) {
       LEFT JOIN credit_notes cn ON cn.invoice_id=i.id WHERE i.status='issued' AND cn.id IS NULL GROUP BY c.id ORDER BY c.name`).all();
   }
   const dayNo = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000 : NaN; };
-  function statementData({ clientId, ids, from, to, date, terms }) {
+  const hasLpo = (v) => !!String(v || '').trim() && !/^(-|n\/a|pending)$/i.test(String(v).trim());
+  function statementData({ clientId, ids, from, to, date, terms, includeNoLpo }) {
     const client = db.prepare('SELECT * FROM clients WHERE id=?').get(clientId);
     if (!client) bad('Choose a customer.');
     const want = new Set((ids || []).map(Number));
     const asOf = isoDate(date, today());
     // only this customer's unpaid invoices, whatever the caller sent
-    const chosen = unpaidInvoices(client.id).filter((i) => want.has(i.id));
-    if (!chosen.length) bad('Tick at least one unpaid invoice for this customer.');
+    const chosen = unpaidInvoices(client.id).filter((i) => want.has(i.id) && (includeNoLpo || hasLpo(i.lpo)));
+    if (!chosen.length) bad('Tick at least one unpaid invoice with an LPO number (or include the invoices without an LPO).');
     let cum = 0;
     const buckets = [0, 0, 0, 0];
     const rows = chosen.map((i) => {
@@ -844,7 +845,7 @@ export function createService(ctx) {
     partners, savePayment, saveLoan, settleLoan, reopenLoan, deletePayment, deleteLoan,
     upsertClient, updateClient, deleteClient, saveProduct,
     getQuote, quoteDetail, jcrPdfBuffer, listQuotes, saveQuote, submitQuote, decideQuote, sendQuote, closeQuote, reopenQuote, deleteQuote, deleteInvoice, deleteProduct, deleteExpense, clientUsage, duplicateQuote, quotePdfBuffer, packPdfBuffer, setAttachmentLpo, totals,
-    getInvoice, createInvoice, invoiceDetail, invoicePdfBuffer, unpaidInvoices, statementClients, statementData, statementPdfBuffer, sendInvoice, markPaid, setInvoiceStatus, onlinePaid, publicInvoice,
+    getInvoice, createInvoice, invoiceDetail, invoicePdfBuffer, unpaidInvoices, hasLpo, statementClients, statementData, statementPdfBuffer, sendInvoice, markPaid, setInvoiceStatus, onlinePaid, publicInvoice,
     saveExpense, listExpenses, finance, dashboard,
     listAttachments, addAttachment, getAttachment, removeAttachment, setSetting,
   };

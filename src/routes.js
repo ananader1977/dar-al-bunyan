@@ -187,12 +187,12 @@ export function registerRoutes(app, ctx) {
   app.get('/api/app/statement/invoices', U, (req, res) => res.json({ rows: svc.unpaidInvoices(Number(req.query.client_id)) }));
   app.get('/api/app/statement/pdf', U, (req, res) => {
     const q = req.query;
-    const buf = svc.statementPdfBuffer({ clientId: Number(q.client_id), ids: String(q.ids || '').split(',').filter(Boolean), from: q.from, to: q.to, date: q.date, terms: q.terms });
+    const buf = svc.statementPdfBuffer({ clientId: Number(q.client_id), ids: String(q.ids || '').split(',').filter(Boolean), from: q.from, to: q.to, date: q.date, terms: q.terms, includeNoLpo: q.no_lpo === '1' });
     res.send(buf, 'application/pdf', 200, pdfHeaders(`SOA-${String(q.client_name || 'customer').replace(/[^\w-]+/g, '_').slice(0, 40)}-${String(q.date || '').slice(0, 10) || 'today'}.pdf`, q.download === '1'));
   });
   app.get('/api/app/statement/xlsx', U, (req, res) => {
     const q = req.query;
-    const d = svc.statementData({ clientId: Number(q.client_id), ids: String(q.ids || '').split(',').filter(Boolean), from: q.from, to: q.to, date: q.date, terms: q.terms });
+    const d = svc.statementData({ clientId: Number(q.client_id), ids: String(q.ids || '').split(',').filter(Boolean), from: q.from, to: q.to, date: q.date, terms: q.terms, includeNoLpo: q.no_lpo === '1' });
     const total = { date: '', number: '', lpo: 'Total', net: d.total, due: '', age: '', cum: d.total, isTotal: true };
     sendXlsx(res, `SOA-${d.client.name.replace(/[^\w-]+/g, '_').slice(0, 40)}`, [
       { name: 'Statement', columns: [
