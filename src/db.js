@@ -358,6 +358,20 @@ function fixInvoiceDates(db) {
   if (done) db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(KEY, `done ${done}`);
 }
 
+/** An invoice (and its credit note) always belongs to the same customer as its quotation: after the customer of a quotation
+ *  is corrected, invoices already issued follow. Returns the number of invoices changed. */
+export function syncInvoiceClients(db, user = null) {
+  const bad = db.prepare(`SELECT i.id,i.number,i.client_id old,q.client_id new_id FROM invoices i JOIN quotations q ON q.id=i.quotation_id WHERE i.client_id<>q.client_id`).all();
+  const name = db.prepare('SELECT name FROM clients WHERE id=?');
+  const log = db.prepare('INSERT INTO activity(ts,user_id,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?)');
+  for (const r of bad) {
+    db.prepare('UPDATE invoices SET client_id=? WHERE id=?').run(r.new_id, r.id);
+    db.prepare('UPDATE credit_notes SET client_id=? WHERE invoice_id=?').run(r.new_id, r.id);
+    log.run(Date.now(), user?.id || null, 'invoice customer corrected', 'invoice', r.id, `${r.number}: ${name.get(r.old)?.name || r.old} -> ${name.get(r.new_id)?.name || r.new_id} (customer of its quotation)`);
+  }
+  return bad.length;
+}
+
 function migrate(db) {
   addCol(db, 'quotations', 'paid_at', 'TEXT'); // date the customer paid (set by the invoice, or by hand for jobs without one)
   addCol(db, 'quotations', 'manual_quotation', 'INTEGER NOT NULL DEFAULT 0'); // 1 = quotation was made manually (outside the app) and entered afterwards
@@ -367,6 +381,7 @@ function migrate(db) {
     db.exec("UPDATE quotations SET po_no=lpo WHERE lpo<>'' AND lower(lpo) NOT LIKE '%pending%'");
   }
   fixInvoiceDates(db);
+  syncInvoiceClients(db);
   addCol(db, 'partner_loans', 'settled_on', "TEXT NOT NULL DEFAULT ''"); // '' = still open
   addCol(db, 'partner_loans', 'settled_by', 'INTEGER');
   addCol(db, 'quotations', 'remarks', "TEXT NOT NULL DEFAULT ''"); // internal remarks, never printed

@@ -1,7 +1,7 @@
 // Business logic: clients, products, quotations (with approval), invoices, payments, expenses, finance report.
 import crypto from 'node:crypto';
 import { HttpError } from './http.js';
-import { tx, COST_TYPES } from './db.js';
+import { tx, COST_TYPES, syncInvoiceClients } from './db.js';
 import { round2, dateKey, parseDateKey } from './time.js';
 import { clampStr, isEmail } from './util.js';
 import { statementPdf, quotationPdf, invoicePdf, creditNotePdf, jobCompletionPdf, imagePagePdf, noticePdf } from './docs.js';
@@ -263,6 +263,7 @@ export function createService(ctx) {
       if (existing) {
         db.prepare(`UPDATE quotations SET client_id=?,subject=?,site=?,quote_date=?,valid_until=?,discount_pct=?,vat_rate=?,subtotal=?,discount=?,net=?,vat=?,total=?,cost_total=?,lpo=?,terms=?,notes=?,manual_quotation=?,manual_no=?,po_no=?,remarks=?,updated_at=? WHERE id=?`).run(...f, ctx.now(), existing.id);
         qid = existing.id;
+        syncInvoiceClients(db, user); // invoices already issued for this quotation follow a corrected customer
         db.prepare('DELETE FROM quote_lines WHERE quotation_id=?').run(qid);
         event(qid, user, 'edited');
       } else {

@@ -203,3 +203,22 @@ test('statement of account in Excel, and the one-off invoice date correction', a
     third.close();
   } finally { await t.close(); }
 });
+
+test('correcting the customer of a quotation also corrects its invoices', async () => {
+  const t = await startTestApp();
+  try {
+    await t.login('admin');
+    const q = (await t.call('admin', 'POST', '/api/app/quotations', t.quote({ lpo: '5' }))).body.quotation;
+    for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q.id}/${to}`);
+    const inv = (await t.call('admin', 'POST', `/api/app/quotations/${q.id}/invoice`, {})).body.invoice;
+    const db = t.ctx.db;
+    const newId = Number(db.prepare("INSERT INTO clients(name,created_at) VALUES('Al Bonian FM',1)").run().lastInsertRowid);
+    db.prepare('UPDATE quotations SET client_id=? WHERE id=?').run(newId, q.id); // as if the quotation's customer was corrected
+    const { syncInvoiceClients } = await import('../src/db.js');
+    assert.equal(syncInvoiceClients(db), 1);
+    assert.equal(db.prepare('SELECT client_id FROM invoices WHERE id=?').get(inv.id).client_id, newId);
+    assert.equal(syncInvoiceClients(db), 0, 'nothing left to correct');
+    const d = (await t.call('admin', 'GET', `/api/app/invoices/${inv.id}`)).body;
+    assert.equal(d.client.name, 'Al Bonian FM');
+  } finally { await t.close(); }
+});
