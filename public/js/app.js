@@ -172,8 +172,9 @@ export const del = {
 export function delButton(what, action, after) {
   return h('button', { class: 'btn danger sm del', title: `Delete ${what}`, 'aria-label': `Delete ${what}`, onclick: async (ev) => { ev.stopPropagation(); if (await action()) after(); } }, '🗑');
 }
-export function quoteTable(rows, { showCost = true } = {}) {
+export function quoteTable(rows, { showCost = true, totals = false } = {}) {
   if (!rows.length) return h('p', { class: 'muted' }, 'No quotations.');
+  const sum = (k) => Math.round(rows.reduce((a, r) => a + (r[k] || 0), 0) * 100) / 100;
   return h('div', { class: 'tablewrap' }, h('table', {},
     h('thead', {}, h('tr', {}, h('th', {}, 'No.'), h('th', {}, 'Date'), h('th', {}, 'Customer / subject'), h('th', {}, 'Status'), h('th', { class: 'num' }, 'Net'), showCost ? h('th', { class: 'num' }, 'Margin') : null, h('th', { class: 'num' }, 'Total'), h('th', { class: 'center' }, 'Files'), isAdmin() ? h('th', {}) : null)),
     h('tbody', {}, rows.map((q) => {
@@ -186,7 +187,8 @@ export function quoteTable(rows, { showCost = true } = {}) {
         h('td', { class: 'num' }, h('b', {}, num2(q.total))),
         h('td', { class: 'center' }, attachButton('quotation', q.id, q.attach_count, `Files for ${q.number}`)),
         isAdmin() ? h('td', { class: 'center' }, delButton(`quotation ${q.number}`, () => del.quote(q), refresh)) : null);
-    }))));
+    })),
+    totals ? h('tfoot', {}, h('tr', {}, h('td', { colspan: 4 }, `Total of the ${rows.length} quotation${rows.length === 1 ? '' : 's'} shown`), h('td', { class: 'num' }, num2(sum('net'))), showCost ? h('td', {}) : null, h('td', { class: 'num' }, num2(sum('total'))), h('td', {}), isAdmin() ? h('td', {}) : null)) : null));
 }
 
 /** Paperclip button with the number of files; opens the attachments of one record in a dialog. */
@@ -269,7 +271,7 @@ const VIEWS = {
   async quotes(el) {
     const st = { status: sessionStorage.getItem('qStatus') || '', q: '' };
     const box = h('div', {});
-    const load = async () => { const r = await A('GET', `/quotations?status=${st.status}&q=${encodeURIComponent(st.q)}`); box.replaceChildren(quoteTable(r.rows)); };
+    const load = async () => { const r = await A('GET', `/quotations?status=${st.status}&q=${encodeURIComponent(st.q)}`); box.replaceChildren(quoteTable(r.rows, { totals: true })); };
     const chips = h('div', { class: 'chips' }, [['', 'All'], ['draft', 'Draft'], ['pending', 'Waiting approval'], ['approved', 'Approved'], ['rejected', 'Returned'], ['sent', 'Sent'], ['accepted', 'Accepted'], ['declined', 'Declined']]
       .map(([k, l]) => h('button', { class: st.status === k ? 'on' : '', onclick: (e) => { st.status = k; sessionStorage.setItem('qStatus', k); chips.querySelectorAll('button').forEach((b) => b.classList.remove('on')); e.target.classList.add('on'); load(); } }, l)));
     let t;
