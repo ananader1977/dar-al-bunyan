@@ -317,7 +317,7 @@ export const adminViews = {
 /** Dashboard card: accepted jobs whose customer LPO has not arrived yet; a tap opens the accepted quotations. */
 function lpoKpi(m = { count: 0, net: 0 }) {
   const card = h('div', { class: `kpi${m.count ? ' red' : ''}`, title: 'Open the accepted quotations' }, h('b', {}, money(m.net)),
-    h('span', {}, m.count ? `Accepted without LPO · ${m.count} job(s), excl. VAT. Ask the customer for the LPO` : 'Accepted without LPO: none'));
+    h('span', {}, m.count ? `Accepted without LPO · ${m.count} job(s), excl. VAT` : 'Accepted without LPO: none'));
   if (m.count) { card.classList.add('clickable'); card.addEventListener('click', () => { sessionStorage.setItem('qStatus', 'accepted'); location.hash = '#quotes'; }); }
   return card;
 }
