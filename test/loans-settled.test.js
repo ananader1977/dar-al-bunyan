@@ -284,3 +284,25 @@ test('one-off correction: DABTS/23 and invoice 98/26 to 2,300, and DABTS/64 take
     again.close();
   } finally { await t.close(); }
 });
+
+test('one-off correction of manual quotation numbers to the purchase-order numbers', async () => {
+  const { openDb } = await import('../src/db.js');
+  const fsx = await import('node:fs');
+  const file = `/tmp/dab-manual-test-${process.pid}.db`;
+  for (const e of ['', '-wal', '-shm']) fsx.rmSync(file + e, { force: true });
+  const t = await startTestApp({ dbPath: file });
+  try {
+    await t.login('admin');
+    const a = (await t.call('admin', 'POST', '/api/app/quotations', t.quote({ manual_quotation: true, manual_no: 'DABTS/110/25' }))).body.quotation;
+    const b = (await t.call('admin', 'POST', '/api/app/quotations', t.quote())).body.quotation;
+    const db = t.ctx.db;
+    db.prepare('UPDATE quotations SET number=? WHERE id=?').run('DABTS/27', a.id);
+    db.prepare('UPDATE quotations SET number=? WHERE id=?').run('DABTS/36', b.id);
+    db.prepare("DELETE FROM settings WHERE key='fix_manual_numbers_2026_11_30'").run();
+    const again = openDb(file);
+    const g = (id) => again.prepare('SELECT manual_quotation m, manual_no n FROM quotations WHERE id=?').get(id);
+    assert.deepEqual({ ...g(a.id) }, { m: 1, n: 'DABTS/110/26' });
+    assert.deepEqual({ ...g(b.id) }, { m: 1, n: 'DABTS/118/25' });
+    again.close();
+  } finally { await t.close(); }
+});

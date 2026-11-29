@@ -391,6 +391,25 @@ function fixLpoCorrections(db) {
   if (done) db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(KEY, `done ${done}`);
 }
 
+/** One-off (requested 30 Nov 2026): manual quotation numbers as printed on the customer's purchase orders. */
+const FIX_MANUAL_NOS = [['DABTS/27', 'DABTS/110/25', 'DABTS/110/26'], ['DABTS/14', 'DABTS/102/25', 'DABTS/102/26'], ['DABTS/64', 'DABTS/132/26', 'DABTS/147/26'],
+  ['DABTS/36', '', 'DABTS/118/25'], ['DABTS/57', '', 'DABTS/118/26'], ['DABTS/34', '', 'DABTS/124/26']];
+function fixManualNumbers(db) {
+  const KEY = 'fix_manual_numbers_2026_11_30';
+  if (db.prepare('SELECT 1 FROM settings WHERE key=?').get(KEY)) return;
+  const log = db.prepare('INSERT INTO activity(ts,user_id,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?)');
+  let done = 0;
+  for (const [num, from, to] of FIX_MANUAL_NOS) {
+    const q = db.prepare('SELECT id,manual_no FROM quotations WHERE number=?').get(num);
+    if (!q) continue;
+    if ((q.manual_no || '') !== from) { console.warn(`[fix] ${num} manual number is "${q.manual_no}", not "${from}": left unchanged`); continue; }
+    db.prepare('UPDATE quotations SET manual_quotation=1, manual_no=? WHERE id=?').run(to, q.id);
+    log.run(Date.now(), null, 'manual number corrected', 'quotation', q.id, `${num}: manual quotation number "${from}" -> "${to}" (as on the purchase order)`);
+    done++;
+  }
+  if (done) db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(KEY, `done ${done}`);
+}
+
 /** An invoice (and its credit note) always belongs to the same customer as its quotation: after the customer of a quotation
  *  is corrected, invoices already issued follow. Returns the number of invoices changed. */
 export function syncInvoiceClients(db, user = null) {
@@ -415,6 +434,7 @@ function migrate(db) {
   }
   fixInvoiceDates(db);
   fixLpoCorrections(db);
+  fixManualNumbers(db);
   syncInvoiceClients(db);
   addCol(db, 'partner_loans', 'settled_on', "TEXT NOT NULL DEFAULT ''"); // '' = still open
   addCol(db, 'partner_loans', 'settled_by', 'INTEGER');
