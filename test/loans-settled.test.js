@@ -346,3 +346,27 @@ test('finance report counts accepted jobs still waiting for the customer LPO', a
     assert.equal(f2.totals.jobsPendingPayment, 2);
   } finally { await t.close(); }
 });
+
+test('one-off: paid flags set by an Excel import are removed, real payments are kept', async () => {
+  const { openDb } = await import('../src/db.js');
+  const fsx = await import('node:fs');
+  const file = `/tmp/dab-paidflags-test-${process.pid}.db`;
+  for (const e of ['', '-wal', '-shm']) fsx.rmSync(file + e, { force: true });
+  const t = await startTestApp({ dbPath: file });
+  try {
+    await t.login('admin');
+    const mk = async () => { const q = (await t.call('admin', 'POST', '/api/app/quotations', t.quote({ lpo: '1' }))).body.quotation; for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q.id}/${to}`); await t.call('admin', 'POST', `/api/app/quotations/${q.id}/accept`, { lpo: '1' }); return q; };
+    const a = await mk(), b = await mk(), c = await mk();
+    const db = t.ctx.db;
+    db.prepare("UPDATE quotations SET paid_at='2026-01-01' WHERE id IN (?,?,?)").run(a.id, b.id, c.id); // a: import flag only
+    const ib = (await t.call('admin', 'POST', `/api/app/quotations/${b.id}/invoice`, {})).body.invoice; // b: unpaid invoice
+    const ic = (await t.call('admin', 'POST', `/api/app/quotations/${c.id}/invoice`, {})).body.invoice;
+    db.prepare("UPDATE invoices SET status='paid', paid_at='2026-02-01' WHERE id=?").run(ic.id); // c: really paid
+    db.prepare("DELETE FROM settings WHERE key='fix_paid_flags_2026_11_30'").run();
+    const again = openDb(file);
+    const paid = (id) => again.prepare('SELECT paid_at FROM quotations WHERE id=?').get(id).paid_at;
+    assert.equal(paid(a.id), null); assert.equal(paid(b.id), null); assert.ok(paid(c.id));
+    assert.ok(ib.id);
+    again.close();
+  } finally { await t.close(); }
+});

@@ -410,6 +410,21 @@ function fixManualNumbers(db) {
   if (done) db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(KEY, `done ${done}`);
 }
 
+/** One-off (requested 30 Nov 2026): a job counts as paid by the customer only when its invoice is paid or a payment was recorded on it.
+ *  Earlier Excel imports flagged every accepted job as paid; those flags are removed (jobs with a paid invoice or a recorded payment keep theirs). */
+function fixPaidFlags(db) {
+  const KEY = 'fix_paid_flags_2026_11_30';
+  if (db.prepare('SELECT 1 FROM settings WHERE key=?').get(KEY)) return;
+  const rows = db.prepare(`SELECT q.id,q.number FROM quotations q WHERE q.status='accepted' AND q.paid_at IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.quotation_id=q.id AND i.status='paid')
+    AND NOT EXISTS (SELECT 1 FROM quote_events e WHERE e.quotation_id=q.id AND e.action='customer payment received')`).all();
+  if (!rows.length) { db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(KEY, 'nothing to do'); return; }
+  const upd = db.prepare('UPDATE quotations SET paid_at=NULL WHERE id=?');
+  for (const r of rows) upd.run(r.id);
+  db.prepare('INSERT INTO activity(ts,user_id,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?)').run(Date.now(), null, 'paid flags removed', 'quotation', null, `${rows.length} accepted job(s) were flagged paid by an Excel import without a paid invoice: ${rows.map((r) => r.number).join(', ')}`);
+  db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(KEY, `done ${rows.length}`);
+}
+
 /** An invoice (and its credit note) always belongs to the same customer as its quotation: after the customer of a quotation
  *  is corrected, invoices already issued follow. Returns the number of invoices changed. */
 export function syncInvoiceClients(db, user = null) {
@@ -468,6 +483,7 @@ function migrate(db) {
     }
     // Invoices marked paid before this version: their job is paid.
     db.exec("UPDATE quotations SET paid_at=(SELECT i.paid_at FROM invoices i WHERE i.quotation_id=quotations.id AND i.status='paid' LIMIT 1) WHERE paid_at IS NULL AND EXISTS (SELECT 1 FROM invoices i WHERE i.quotation_id=quotations.id AND i.status='paid')");
+    fixPaidFlags(db);
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
 }

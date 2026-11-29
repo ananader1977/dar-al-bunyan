@@ -343,18 +343,10 @@ export function importQuotationsSheet(ctx, buf, user = null, { dry = false } = {
         const q = find(r);
         if (!q) continue;
         const inv = invMismatch.get(q.id);
-        // Accepted jobs in the sheet count as paid by the customer (so the partners' profit share includes them); their issued invoice is marked paid too
-        const fresh_ = db.prepare('SELECT status, paid_at, quote_date, closed_at FROM quotations WHERE id=?').get(q.id);
-        if (fresh_.status === 'accepted' && !fresh_.paid_at) {
-          const paidOn = inv?.issue_date || fresh_.closed_at || fresh_.quote_date;
-          db.prepare('UPDATE quotations SET paid_at=?, updated_at=? WHERE id=?').run(paidOn, ctx.now(), q.id);
-          if (inv && inv.status === 'issued') db.prepare("UPDATE invoices SET status='paid', paid_at=?, payment_method='Bank transfer', payment_ref='Imported as paid' WHERE id=?").run(paidOn, inv.id);
-          ev(q.id, `marked as paid by the customer on ${paidOn}`);
-          out.markedPaid++;
-        }
+        // A job is paid only when its invoice is marked paid or the customer's payment is recorded on it: the import no longer assumes accepted jobs are paid
         // Costs in the finance report are expenses, not the quotation's estimate: an accepted job with no expenses at all gets one approved Material expense for its estimated cost
-        const qc = db.prepare('SELECT id, subject, quote_date, cost_total FROM quotations WHERE id=?').get(q.id);
-        if (fresh_.status === 'accepted' && qc.cost_total > 0 && !db.prepare('SELECT 1 FROM expenses WHERE quotation_id=?').get(q.id)) {
+        const qc = db.prepare('SELECT id, status, subject, quote_date, cost_total FROM quotations WHERE id=?').get(q.id);
+        if (qc.status === 'accepted' && qc.cost_total > 0 && !db.prepare('SELECT 1 FROM expenses WHERE quotation_id=?').get(q.id)) {
           db.prepare("INSERT INTO expenses(paid_on,quotation_id,cost_type,description,amount,qty,total,paid_by,paid_back,remarks,status,created_by,created_at) VALUES(?,?,'Material',?,?,1,?,'Pending',0,'Estimated cost from the Excel import',?,?,?)")
             .run(qc.quote_date, q.id, qc.subject, qc.cost_total, qc.cost_total, 'approved', user?.id || null, ctx.now());
           ev(q.id, `material expense of ${qc.cost_total} added from the estimated cost`);
