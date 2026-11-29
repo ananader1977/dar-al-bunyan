@@ -506,6 +506,9 @@ export function statementPdf(st, s) {
   };
   tableHead();
   const rh = 17;
+  // Due by Days is red when it is above the payment terms typed for this statement (e.g. 60 days); without a number in the terms, when the invoice is past its own due date
+  const termDays = Number((String(st.terms || '').match(/\d+/) || [])[0]);
+  const pastTerms = (r) => (termDays > 0 ? r.age > termDays : !!r.overdue);
   const cell = (i, t, o = {}) => {
     const a = o.align || 'center';
     const px = a === 'right' ? xs[i + 1] - 6 : xs[i] + cols[i].w / 2;
@@ -517,7 +520,7 @@ export function statementPdf(st, s) {
     grid(y, rh);
     cell(0, dayShort(r.date)); cell(1, r.number); cell(2, r.lpo || '-');
     cell(3, num2f(r.net), { align: 'right' }); cell(4, num2f(r.net), { align: 'right' }); cell(5, num2f(r.cum), { align: 'right' });
-    cell(6, dayShort(r.due)); cell(7, String(r.age), { fill: r.overdue ? '#d00000' : K });
+    cell(6, dayShort(r.due)); cell(7, String(r.age), { fill: pastTerms(r) ? '#d00000' : K });
     y += rh;
   });
   if (y + rh + 250 > PAGE_H - 60) { pdf.newPage(); header(); y = 118; }

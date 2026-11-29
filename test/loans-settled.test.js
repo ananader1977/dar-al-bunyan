@@ -155,6 +155,15 @@ test('statement of account: only unpaid invoices, amounts excluding VAT, correct
     assert.deepEqual(list.map((r) => r.id).sort(), [a.id, b.id].sort());
     const buf = t.ctx.service.statementPdfBuffer({ clientId: cl[0].id, ids: [a.id, b.id, c.id], date: '2026-12-31' }); // paid one is ignored even if sent
     assert.equal(buf.subarray(0, 5).toString(), '%PDF-');
+    // Due by Days turns red when it is above the payment terms typed for the statement
+    const zlib = await import('node:zlib');
+    const reds = (terms) => {
+      const pdfBuf = t.ctx.service.statementPdfBuffer({ clientId: cl[0].id, ids: [a.id, b.id], date: '2027-06-30', terms });
+      const txt = pdfBuf.toString('latin1'); let out = '';
+      for (const m of txt.matchAll(/stream\n([\s\S]*?)\nendstream/g)) { try { out += zlib.inflateSync(Buffer.from(m[1], 'latin1')).toString('latin1'); } catch { /* not a text stream */ } }
+      return (out.match(/0\.82 0 0 rg/g) || []).length;
+    };
+    assert.ok(reds('60 days') > reds('9999 days'), 'rows older than the terms are red, others black');
     const fs = await import('node:fs'); fs.writeFileSync('/tmp/soa-sample.pdf', buf);
     try {
       const cp = await import('node:child_process');
