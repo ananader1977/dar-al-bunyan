@@ -285,7 +285,7 @@ export function registerRoutes(app, ctx) {
     { header: 'Site', key: 'site', width: 20 }, { header: 'Status', key: 'status', width: 11 }, { header: 'Net (excl. VAT)', key: 'net', type: 'money' }, { header: 'VAT', value: (r) => Math.round((r.total - r.net) * 100) / 100, type: 'money' },
     { header: 'Total', key: 'total', type: 'money' }, { header: 'Estimated cost', key: 'cost_total', type: 'money' }, { header: 'Profit', value: (r) => Math.round((r.net - r.cost_total) * 100) / 100, type: 'money' },
     { header: 'Margin %', value: (r) => (r.net ? Math.round(((r.net - r.cost_total) / r.net) * 1000) / 10 : 0), type: 'number', width: 10 },
-    { header: 'LPO', key: 'lpo', width: 16 }, { header: 'Invoice', key: 'invoice_number', width: 14 }, { header: 'Attachments', key: 'attach_count', type: 'number', width: 11 }, { header: 'Created by', key: 'created_by_name', width: 16 },
+    { header: 'LPO', key: 'lpo', width: 16 }, { header: 'Invoice', key: 'invoice_number', width: 14 }, { header: 'Attachment', value: (r) => (r.attach_count > 0 ? 'Yes' : 'No'), width: 11 }, { header: 'Attachments', key: 'attach_count', type: 'number', width: 11 }, { header: 'Created by', key: 'created_by_name', width: 16 },
     { header: 'Manual Quotation', key: 'manual_no', width: 18 }, { header: 'PO', key: 'po_no', width: 16 }, { header: 'Remarks', key: 'remarks', width: 40 }];
   app.get('/api/app/export/quotations.xlsx', U, (req, res) => {
     const rows = svc.listQuotes({ status: req.query.status, q: req.query.q, user: req.user });

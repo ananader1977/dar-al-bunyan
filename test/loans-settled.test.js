@@ -190,6 +190,8 @@ test('statement of account in Excel, and the one-off invoice date correction', a
     const ex = await t.call('admin', 'GET', '/api/app/export/invoices.xlsx', undefined, { raw: true });
     const rows = readXlsx(Buffer.from(await ex.arrayBuffer()));
     const flat = JSON.stringify(rows);
+    const qx = JSON.stringify(readXlsx(Buffer.from(await (await t.call('admin', 'GET', '/api/app/export/quotations.xlsx', undefined, { raw: true })).arrayBuffer())));
+    assert.ok(qx.includes('"Attachment"') && qx.includes('"No"'), 'quotation export has an Attachment Yes/No column');
     assert.ok(flat.includes('TOTAL (excl. cancelled)'), 'invoice export ends with a totals row');
     assert.ok(flat.includes(String(inv.net)), 'net total present');
     // the correction: fake the numbers of one of the 17 pairs, reopen the database and check dates
