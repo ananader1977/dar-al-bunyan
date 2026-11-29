@@ -206,6 +206,10 @@ export function attachButton(entity, id, count, title) {
 /** "Export to Excel" link; `query` is read when clicked so it follows the current filters. */
 export const exportButton = (kind, query = () => '') => h('a', { class: 'btn alt sm', href: `/api/app/export/${kind}.xlsx`, onclick: (e) => { e.currentTarget.href = `/api/app/export/${kind}.xlsx${query() ? '?' + query() : ''}`; } }, '⬇ Export to Excel');
 
+/** Link to a generated PDF; a fresh timestamp is added on every tap so a phone never reopens an old copy. */
+export const pdfLink = (path, label, attrs = {}) => h('a', { class: 'btn alt', href: path, target: '_blank', rel: 'noopener', ...attrs,
+  onclick: (e) => { e.currentTarget.href = `${path}${path.includes('?') ? '&' : '?'}_=${Date.now()}`; } }, label);
+
 export function attachmentsCard(entity, id, list, { canAdd = true, onChange } = {}) {
   const ul = h('ul', { class: 'files' });
   let first = true;
@@ -458,9 +462,9 @@ async function quoteDetail(el, id) {
     : h('button', { class: 'btn ok', onclick: () => jobPaidDialog(q, (b) => act('paid', b, 'Customer payment recorded')) }, 'Customer paid (no invoice)'));
   if (d.invoice) buttons.push(h('a', { class: 'btn alt', href: `#invoice/${d.invoice.id}` }, `Invoice ${d.invoice.number}`));
   if (isAdmin() && ['approved', 'sent', 'accepted', 'declined', 'pending'].includes(q.status) && !d.invoice) buttons.push(h('button', { class: 'btn alt', onclick: () => confirm('Reopen this quotation as a draft? It will need approval again.') && act('reopen', {}, 'Reopened as draft') }, 'Reopen'));
-  buttons.push(h('a', { class: 'btn alt', href: `/api/app/quotations/${q.id}/pdf`, target: '_blank', rel: 'noopener' }, 'View PDF'));
+  buttons.push(pdfLink(`/api/app/quotations/${q.id}/pdf`, 'View PDF'));
   if (['approved', 'sent', 'accepted'].includes(q.status)) buttons.push(h('button', { class: 'btn alt', onclick: () => jcrDialog(q, c) }, 'Job completion report'));
-  if (['approved', 'sent', 'accepted'].includes(q.status)) buttons.push(h('a', { class: 'btn alt', href: `/api/app/quotations/${q.id}/pack`, target: '_blank', rel: 'noopener', title: 'Invoice, job completion report, the files ticked as LPO, then the quotation, in one PDF' }, 'Print all (PDF)'));
+  if (['approved', 'sent', 'accepted'].includes(q.status)) buttons.push(pdfLink(`/api/app/quotations/${q.id}/pack`, 'Print all (PDF)', { title: 'Invoice, job completion report, the files ticked as LPO, then the quotation, in one PDF' }));
   buttons.push(h('button', { class: 'btn alt', onclick: async () => { const r = await run(() => A('POST', `/quotations/${q.id}/duplicate`, {}), 'Copy created'); if (r) go(`edit/${r.id}`); } }, 'Duplicate'));
   if (isAdmin()) buttons.push(h('button', { class: 'btn danger', onclick: async () => { if (await del.quote({ ...q, invoice_number: d.invoice?.number })) go('quotes'); } }, 'Delete quotation'));
 
@@ -574,7 +578,7 @@ function dashboardCharts(d) {
 function jcrDialog(q, c) {
   const date = h('input', { type: 'date', value: new Date(Date.now() + 4 * 3600 * 1000).toISOString().slice(0, 10) });
   const contact = h('input', { value: [c?.contact, c?.phone].filter(Boolean).join(', '), placeholder: 'e.g. Ramdas, 0529629735' });
-  const open = () => window.open(`/api/app/quotations/${q.id}/jcr?date=${encodeURIComponent(date.value)}&contact=${encodeURIComponent(contact.value)}`, '_blank', 'noopener');
+  const open = () => window.open(`/api/app/quotations/${q.id}/jcr?date=${encodeURIComponent(date.value)}&contact=${encodeURIComponent(contact.value)}&_=${Date.now()}`, '_blank', 'noopener');
   modal(h('h2', {}, `Job completion report - ${q.number}`),
     h('p', { class: 'small muted' }, `Prints the project, LPO (${q.lpo || 'none'}), the system quotation ${q.number}${q.manual_no ? ' and the manual quotation ' + q.manual_no : ''}, and the work done, with signature blocks.`),
     h('div', { class: 'grid2' }, field('Report date', date), field('Contact', contact)),

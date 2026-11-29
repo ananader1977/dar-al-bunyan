@@ -1,5 +1,5 @@
 import { h, fill, toast, badge, money, num2, fmtDay, fmtMonth, fmtStamp, todayIso, fileToBase64 } from '/js/common.js';
-import { S, A, isAdmin, run, go, modal, closeModal, field, attachmentsCard, attachButton, exportButton, refresh, loadLookups, pct, del, delButton } from '/js/app.js';
+import { S, A, isAdmin, pdfLink, run, go, modal, closeModal, field, attachmentsCard, attachButton, exportButton, refresh, loadLookups, pct, del, delButton } from '/js/app.js';
 const round2 = (n) => Math.round(n * 100) / 100;
 
 const overdue = (i) => i.status === 'issued' && i.due_date && i.due_date < todayIso();
@@ -36,7 +36,7 @@ export const adminViews = {
     const d = await A('GET', `/invoices/${id}`);
     const i = d.invoice, c = d.client, cn = d.creditNote;
     const reload = (x) => { if (x) adminViews.invoice(el, id); };
-    const btns = [h('a', { class: 'btn alt', href: `/api/app/invoices/${i.id}/pdf`, target: '_blank', rel: 'noopener' }, 'View PDF')];
+    const btns = [pdfLink(`/api/app/invoices/${i.id}/pdf`, 'View PDF')];
     if (i.status !== 'cancelled') btns.unshift(h('button', { class: 'btn red', disabled: !c.email, title: c.email ? '' : 'Add the customer email first', onclick: () => run(() => A('POST', `/invoices/${i.id}/send`, {}), `Invoice emailed to ${c.email}`).then(reload) }, i.sent_at ? 'Email again' : 'Email to customer'));
     if (i.status === 'issued') btns.push(h('button', { class: 'btn ok', onclick: () => paidDialog(i, reload) }, 'Customer paid'), S.cfg.payments === 'mock' ? h('a', { class: 'btn alt', href: d.payUrl, target: '_blank', rel: 'noopener' }, 'Test online payment (demo)') : h('button', { class: 'btn alt', onclick: () => { navigator.clipboard?.writeText(d.payUrl); toast('Payment link copied'); } }, 'Copy payment link'));
     if (i.status === 'paid') btns.push(h('button', { class: 'btn alt', onclick: () => confirm('Mark this invoice as unpaid again? The job\'s profit will wait for payment again.') && run(() => A('POST', `/invoices/${i.id}/status`, { status: 'issued' }), 'Marked unpaid').then(reload) }, 'Mark unpaid'));
@@ -48,7 +48,7 @@ export const adminViews = {
       c.email ? null : h('div', { class: 'alert' }, 'This customer has no email address yet. Add it under Customers to email the invoice.'),
       d.locked && i.status !== 'cancelled' ? h('div', { class: 'alert info' }, 'This invoice was emailed or paid, so it is a final tax document. To cancel it, issue a credit note.') : null,
       cn ? h('div', { class: 'card' }, h('h2', {}, `Credit note ${cn.number}`), h('dl', { class: 'kv' }, h('dt', {}, 'Date'), h('dd', {}, fmtDay(cn.issue_date)), h('dt', {}, 'Amount'), h('dd', {}, money(cn.total)), h('dt', {}, 'Reason'), h('dd', {}, cn.reason), h('dt', {}, 'Emailed'), h('dd', {}, cn.sent_at ? fmtStamp(cn.sent_at) : 'Not yet')),
-        h('p', { class: 'actions' }, h('a', { class: 'btn alt', href: `/api/app/credit-notes/${cn.id}/pdf`, target: '_blank', rel: 'noopener' }, 'View credit note PDF'),
+        h('p', { class: 'actions' }, pdfLink(`/api/app/credit-notes/${cn.id}/pdf`, 'View credit note PDF'),
           h('button', { class: 'btn red', disabled: !c.email, onclick: () => run(() => A('POST', `/credit-notes/${cn.id}/send`, {}), `Credit note emailed to ${c.email}`).then(reload) }, cn.sent_at ? 'Email again' : 'Email to customer'))) : null,
       h('div', { class: 'card' }, h('div', { class: 'actions' }, btns)),
       h('div', { class: 'split' },
