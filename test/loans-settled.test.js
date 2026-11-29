@@ -344,6 +344,11 @@ test('finance report counts accepted jobs still waiting for the customer LPO', a
     const f2 = (await t.call('admin', 'GET', '/api/app/finance')).body;
     assert.equal(f2.totals.pendingPayment, net(a.id) + net(b.id), 'the import flag does not reduce pending payment');
     assert.equal(f2.totals.jobsPendingPayment, 2);
+    assert.equal(f2.collected.count, 0);
+    const ia = (await t.call('admin', 'POST', `/api/app/quotations/${a.id}/invoice`, {})).body.invoice;
+    await t.call('admin', 'POST', `/api/app/invoices/${ia.id}/paid`, { method: 'Bank transfer', date: new Date().toISOString().slice(0, 10) });
+    const f3 = (await t.call('admin', 'GET', '/api/app/finance')).body;
+    assert.equal(f3.collected.count, 1); assert.equal(f3.collected.net, net(a.id));
   } finally { await t.close(); }
 });
 

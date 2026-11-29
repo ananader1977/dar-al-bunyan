@@ -319,15 +319,12 @@ export const adminViews = {
 };
 
 // ---------- shared finance pieces ----------
-/** Dashboard card: accepted jobs whose customer LPO has not arrived yet; a tap opens the accepted quotations. */
-function lpoKpi(m = { count: 0, net: 0 }) {
-  const card = h('div', { class: `kpi${m.count ? ' red' : ''}`, title: 'Open the accepted quotations' }, h('b', {}, money(m.net)),
-    h('span', {}, m.count ? `Accepted without LPO · ${m.count} job(s), excl. VAT` : 'Accepted without LPO: none'));
-  if (m.count) { card.classList.add('clickable'); card.addEventListener('click', () => { sessionStorage.setItem('qStatus', 'accepted'); location.hash = '#quotes'; }); }
-  return card;
+/** Dashboard card: money collected = invoices marked as paid. */
+function collectedKpi(c = { count: 0, net: 0, total: 0 }) {
+  return h('div', { class: 'kpi green', title: `Including VAT: ${money(c.total)}` }, h('b', {}, money(c.net)), h('span', {}, `Collected amounts · ${c.count} paid invoice(s), excl. VAT`));
 }
 /** The same statistics on the dashboard, the Expenses page and the Financial report, in two groups. */
-export function shareKpis(f, { extra = [], lpoCard = false } = {}) {
+export function shareKpis(f, { extra = [], collectedCard = false } = {}) {
   const t = f.totals, P = f.partners;
   // the profit-share cards stay green and never go below zero: until collections cover the costs there is nothing to share (the real figure is in the tooltip)
   const share = (val, label) => h('div', { class: 'kpi green', title: val < 0 ? `Collections have not covered the costs yet: ${money(val)}` : '' }, h('b', {}, money(Math.max(0, val))), h('span', {}, label));
@@ -337,7 +334,7 @@ export function shareKpis(f, { extra = [], lpoCard = false } = {}) {
       k('', t.revenue, `Revenue earned · ${t.jobs} accepted jobs (excl. VAT)`),
       k('red', t.cost, `Costs: material ${num2(t.jobCost)} + other ${num2(t.overheads)}`),
       k('green', t.profit, `Profit earned · margin ${t.margin}%`),
-      lpoCard ? lpoKpi(f.lpoMissing)
+      collectedCard ? collectedKpi(f.collected)
         : k('', t.revenueWaiting, t.jobsWaiting ? `Waiting for customer payment · ${t.jobsWaiting} job(s), profit ${num2(t.profitWaiting)}` : 'Waiting for customer payment: none'),
       ...extra)),
     h('div', { class: 'kgroup' }, h('h3', {}, 'Partners (jobs the customer has paid)'), h('div', { class: 'kpis' },
