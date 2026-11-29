@@ -56,3 +56,25 @@ test('job completion report PDF: only for approved quotations, shows both quotat
     if (txt) for (const w of ['JOB COMPLETION REPORT', '202603430', 's00029', q.number, 'WORK COMPLETED']) assert.ok(txt.includes(w), w);
   } finally { await t.close(); }
 });
+
+test('print-all pack: invoice, then job completion report, then quotation', async () => {
+  const t = await startTestApp();
+  try {
+    await t.login('admin');
+    const q = (await t.call('admin', 'POST', '/api/app/quotations', t.quote({ lpo: '202603430' }))).body.quotation;
+    for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q.id}/${to}`);
+    const inv = await t.call('admin', 'POST', `/api/app/quotations/${q.id}/invoice`, {});
+    const fs = await import('node:fs');
+    const buf = t.ctx.service.packPdfBuffer(q.id, { date: '2026-10-20' });
+    assert.equal(buf.subarray(0, 5).toString(), '%PDF-');
+    fs.writeFileSync('/tmp/pack-sample.pdf', buf);
+    try {
+      const cp = await import('node:child_process');
+      const txt = cp.execFileSync('pdftotext', ['-layout', '/tmp/pack-sample.pdf', '-'], { encoding: 'utf8' });
+      const a = txt.indexOf('TAX INVOICE'), b = txt.indexOf('JOB COMPLETION REPORT'), c = txt.indexOf('QUOTATION FOR');
+      if (inv.status < 300) assert.ok(a >= 0 && a < b, 'invoice first');
+      assert.ok(b >= 0 && b < c, 'JCR before quotation');
+    } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    assert.equal((await t.call('admin', 'GET', `/api/app/quotations/${q.id}/pack`)).status, 200);
+  } finally { await t.close(); }
+});

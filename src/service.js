@@ -307,6 +307,24 @@ export function createService(ctx) {
     const d = quoteDetail(id);
     return quotationPdf(d.quotation, d.lines, d.client, S());
   }
+  /** One PDF for a quotation: its invoice first (if any), then the job completion report, then the quotation. */
+  function packPdfBuffer(id, { date, contact } = {}) {
+    const d = quoteDetail(id);
+    const q = d.quotation;
+    const s = { ...S(), __raw: true };
+    const parts = [];
+    if (d.invoice) { const iv = invoiceDetail(d.invoice.id); parts.push(invoicePdf(iv.invoice, iv.lines, iv.client, s, { payLink: null, generatedAt: ctx.now() })); }
+    if (['approved', 'sent', 'accepted'].includes(q.status)) {
+      const c = d.client || {};
+      parts.push(jobCompletionPdf({
+        date: isoDate(date, today()), project: q.site || q.subject, lpo: q.lpo, number: q.number, manualNo: q.manual_no, subject: q.subject,
+        contact: clampStr(contact, 120) || [c.contact, c.phone].filter(Boolean).join(', '),
+        lines: d.lines.map((l) => ({ description: l.description, qty: l.qty, unit: l.unit })),
+      }, s));
+    }
+    parts.push(quotationPdf(q, d.lines, d.client, s));
+    return parts[0].append(...parts.slice(1)).toBuffer();
+  }
   function jcrPdfBuffer(id, { date, contact } = {}) {
     const d = quoteDetail(id);
     const q = d.quotation;
@@ -773,7 +791,7 @@ export function createService(ctx) {
     audit, listTrash, restoreTrash, purgeTrash, getExpense, reviewExpense, setJobPaid, creditDetail, createCreditNote, creditPdfBuffer, sendCreditNote,
     partners, savePayment, saveLoan, settleLoan, reopenLoan, deletePayment, deleteLoan,
     upsertClient, updateClient, deleteClient, saveProduct,
-    getQuote, quoteDetail, jcrPdfBuffer, listQuotes, saveQuote, submitQuote, decideQuote, sendQuote, closeQuote, reopenQuote, deleteQuote, deleteInvoice, deleteProduct, deleteExpense, clientUsage, duplicateQuote, quotePdfBuffer, totals,
+    getQuote, quoteDetail, jcrPdfBuffer, listQuotes, saveQuote, submitQuote, decideQuote, sendQuote, closeQuote, reopenQuote, deleteQuote, deleteInvoice, deleteProduct, deleteExpense, clientUsage, duplicateQuote, quotePdfBuffer, packPdfBuffer, totals,
     getInvoice, createInvoice, invoiceDetail, invoicePdfBuffer, sendInvoice, markPaid, setInvoiceStatus, onlinePaid, publicInvoice,
     saveExpense, listExpenses, finance, dashboard,
     listAttachments, addAttachment, getAttachment, removeAttachment, setSetting,

@@ -97,6 +97,21 @@ export class Pdf {
     this.cur.push(`q ${num(w)} 0 0 ${num(h)} ${num(x)} ${num(PAGE_H - y - h)} cm /${entry.name} Do Q`);
     return this;
   }
+  /** Append the pages (and images) of other Pdf objects after this one's, in order. */
+  append(...others) {
+    for (const o of others) {
+      let ops = o.pages;
+      const rename = [];
+      for (const e of o.images) {
+        let mine = this.images.find((x) => x.src === e.src);
+        if (!mine) { mine = { src: e.src, name: `Im${this.images.length + 1}` }; this.images.push(mine); }
+        if (mine.name !== e.name) rename.push([e.name, mine.name]);
+      }
+      if (rename.length) ops = ops.map((pg) => pg.map((op) => rename.reduce((a, [from, to]) => a.split(`/${from} Do`).join(`/@@${to} Do`), op).replace(/\/@@/g, '/')));
+      this.pages.push(...ops);
+    }
+    return this;
+  }
   toBuffer() {
     const objs = [];
     const add = (buf) => objs.push(Buffer.isBuffer(buf) ? buf : Buffer.from(buf, 'latin1'));

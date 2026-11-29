@@ -185,6 +185,10 @@ export function registerRoutes(app, ctx) {
     const q = svc.getQuote(id(req));
     res.send(svc.jcrPdfBuffer(q.id, { date: req.query.date, contact: req.query.contact }), 'application/pdf', 200, pdfHeaders(`JCR-${q.number}.pdf`, req.query.download === '1'));
   });
+  app.get('/api/app/quotations/:id/pack', U, (req, res) => {
+    const q = svc.getQuote(id(req));
+    res.send(svc.packPdfBuffer(q.id, { date: req.query.date, contact: req.query.contact }), 'application/pdf', 200, pdfHeaders(`Pack-${q.number}.pdf`, req.query.download === '1'));
+  });
   app.get('/api/app/invoices/:id/pdf', U, (req, res) => {
     const inv = svc.getInvoice(id(req));
     res.send(svc.invoicePdfBuffer(inv.id), 'application/pdf', 200, pdfHeaders(invoiceFile(inv), req.query.download === '1'));

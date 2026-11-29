@@ -458,6 +458,7 @@ async function quoteDetail(el, id) {
   if (isAdmin() && ['approved', 'sent', 'accepted', 'declined', 'pending'].includes(q.status) && !d.invoice) buttons.push(h('button', { class: 'btn alt', onclick: () => confirm('Reopen this quotation as a draft? It will need approval again.') && act('reopen', {}, 'Reopened as draft') }, 'Reopen'));
   buttons.push(h('a', { class: 'btn alt', href: `/api/app/quotations/${q.id}/pdf`, target: '_blank', rel: 'noopener' }, 'View PDF'));
   if (['approved', 'sent', 'accepted'].includes(q.status)) buttons.push(h('button', { class: 'btn alt', onclick: () => jcrDialog(q, c) }, 'Job completion report'));
+  if (['approved', 'sent', 'accepted'].includes(q.status)) buttons.push(h('a', { class: 'btn alt', href: `/api/app/quotations/${q.id}/pack`, target: '_blank', rel: 'noopener', title: 'Invoice, then job completion report, then quotation, in one PDF' }, 'Print all (PDF)'));
   buttons.push(h('button', { class: 'btn alt', onclick: async () => { const r = await run(() => A('POST', `/quotations/${q.id}/duplicate`, {}), 'Copy created'); if (r) go(`edit/${r.id}`); } }, 'Duplicate'));
   if (isAdmin()) buttons.push(h('button', { class: 'btn danger', onclick: async () => { if (await del.quote({ ...q, invoice_number: d.invoice?.number })) go('quotes'); } }, 'Delete quotation'));
 

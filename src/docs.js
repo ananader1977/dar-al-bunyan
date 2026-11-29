@@ -131,7 +131,7 @@ export function renderPdf(doc, s) {
     pdf.text(`${s.company_name}${s.company_tagline ? ' - ' + s.company_tagline : ''}`, L, PAGE_H - 22, { size: 7.5, fill: MUTED });
     pdf.text(`Page ${i + 1} of ${pdf.pages.length}`, R, PAGE_H - 22, { size: 7.5, align: 'right', fill: MUTED });
   });
-  return pdf.toBuffer();
+  return s.__raw ? pdf : pdf.toBuffer();
 }
 
 export function quotationPdf(q, lines, client, s) {
@@ -225,7 +225,7 @@ export function jobCompletionPdf(jcr, s) {
   pdf.text('NOTE:', L + 5, y, { size: 9, bold: true, fill: '#000000' });
   pdf.text('Warranty is not applicable for failures resulting from dry operation.', L + 40, y, { size: 9, fill: INK });
   pdf.pages.forEach((_, i) => { pdf.cur = pdf.pages[i]; footer(); });
-  return pdf.toBuffer();
+  return s.__raw ? pdf : pdf.toBuffer();
 }
 
 const STAMP = (ts) => {
@@ -373,5 +373,5 @@ export function invoicePdf(inv, lines, client, s, { payLink, generatedAt = Date.
     const foot = `${contact ? contact + '  -  ' : ''}Computer-generated document, no signature required. Generated ${STAMP(generatedAt)}.${pdf.pages.length > 1 ? `  Page ${i + 1} of ${pdf.pages.length}` : ''}`;
     pdf.wrap(foot, R - L + 40, 7.5).slice(0, 2).forEach((t, j) => pdf.text(t, PAGE_W / 2, PAGE_H - 24 + j * 10, { size: 7.5, align: 'center', fill: MUTED }));
   });
-  return pdf.toBuffer();
+  return s.__raw ? pdf : pdf.toBuffer();
 }
