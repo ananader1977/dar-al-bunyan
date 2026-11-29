@@ -187,6 +187,11 @@ test('statement of account in Excel, and the one-off invoice date correction', a
     const { readXlsx } = await import('../src/importer.js');
     const sheets = readXlsx(Buffer.from(await r.arrayBuffer()));
     assert.ok(JSON.stringify(sheets).includes('Cumulative Balance') && JSON.stringify(sheets).includes('Total'));
+    const ex = await t.call('admin', 'GET', '/api/app/export/invoices.xlsx', undefined, { raw: true });
+    const rows = readXlsx(Buffer.from(await ex.arrayBuffer()));
+    const flat = JSON.stringify(rows);
+    assert.ok(flat.includes('TOTAL (excl. cancelled)'), 'invoice export ends with a totals row');
+    assert.ok(flat.includes(String(inv.net)), 'net total present');
     // the correction: fake the numbers of one of the 17 pairs, reopen the database and check dates
     const db = t.ctx.db;
     db.prepare('UPDATE quotations SET number=?, quote_date=? WHERE id=?').run('DABTS/4', '2026-08-01', q.id);

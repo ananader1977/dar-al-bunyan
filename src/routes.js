@@ -311,7 +311,11 @@ export function registerRoutes(app, ctx) {
       { header: 'Invoice', key: 'number', width: 14 }, { header: 'Date', key: 'issue_date', width: 12 }, { header: 'Due', key: 'due_date', width: 12 }, { header: 'Customer', key: 'client_name', width: 26 }, { header: 'Subject', key: 'subject', width: 45 },
       { header: 'Quotation', key: 'quote_number', width: 10 }, { header: 'LPO', key: 'lpo', width: 14 }, { header: 'Net', key: 'net', type: 'money' }, { header: 'VAT', key: 'vat', type: 'money' }, { header: 'Total', key: 'total', type: 'money' },
       { header: 'Status', value: (r) => (r.status === 'issued' ? 'unpaid' : r.status), width: 10 }, { header: 'Paid on', key: 'paid_at', width: 12 }, { header: 'Method', key: 'payment_method', width: 14 }, { header: 'Reference', key: 'payment_ref', width: 16 }],
-      rows: db.prepare(`SELECT i.*, c.name client_name, q.number quote_number FROM invoices i JOIN clients c ON c.id=i.client_id LEFT JOIN quotations q ON q.id=i.quotation_id ${st ? 'WHERE i.status=?' : ''} ORDER BY i.issue_date DESC`).all(...(st ? [st] : [])) },
+      rows: db.prepare(`SELECT i.*, c.name client_name, q.number quote_number FROM invoices i JOIN clients c ON c.id=i.client_id LEFT JOIN quotations q ON q.id=i.quotation_id ${st ? 'WHERE i.status=?' : ''} ORDER BY i.issue_date DESC`).all(...(st ? [st] : [])).reduce((a, r, k, all) => {
+        a.push(r);
+        if (k === all.length - 1) { const live = all.filter((x) => x.status !== 'cancelled'); const sum = (f) => Math.round(live.reduce((t, x) => t + (x[f] || 0), 0) * 100) / 100; a.push({ number: 'TOTAL (excl. cancelled)', net: sum('net'), vat: sum('vat'), total: sum('total'), status: '' }); }
+        return a;
+      }, []) },
     { name: 'Credit notes', columns: [{ header: 'Credit note', key: 'number', width: 16 }, { header: 'Date', key: 'issue_date', width: 12 }, { header: 'Cancels invoice', key: 'invoice_number', width: 14 }, { header: 'Customer', key: 'client_name', width: 26 },
       { header: 'Net', key: 'net', type: 'money' }, { header: 'VAT', key: 'vat', type: 'money' }, { header: 'Total', key: 'total', type: 'money' }, { header: 'Reason', key: 'reason', width: 40 }],
       rows: db.prepare('SELECT cn.*, i.number invoice_number, c.name client_name FROM credit_notes cn JOIN invoices i ON i.id=cn.invoice_id JOIN clients c ON c.id=cn.client_id ORDER BY cn.issue_date DESC').all() }]);
