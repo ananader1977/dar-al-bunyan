@@ -10,6 +10,14 @@ const INK = '#1f2937';
 const MUTED = '#6b7280';
 const LINE = '#d9dce4';
 let LOGO;
+let STAMP_IMG;
+/** The company stamp (transparent PNG), drawn with its top-left corner at (x, y), w points wide. */
+function stampAt(pdf, x, y, w) {
+  if (STAMP_IMG === undefined) {
+    try { STAMP_IMG = decodePng(fs.readFileSync(new URL('../public/stamp.png', import.meta.url))); } catch { STAMP_IMG = null; }
+  }
+  if (STAMP_IMG) pdf.image(STAMP_IMG, x, y, w, (w * STAMP_IMG.height) / STAMP_IMG.width);
+}
 function logo() {
   if (LOGO === undefined) {
     try { LOGO = decodePng(fs.readFileSync(new URL('../public/logo.png', import.meta.url))); } catch { LOGO = null; }
@@ -120,6 +128,7 @@ export function renderPdf(doc, s) {
   }
   const bottom = Math.max(ny, totalsBottom + 20);
   if (doc.signature && bottom < PAGE_H - 110) {
+    stampAt(pdf, (PAGE_W - 68) / 2, bottom + 2, 68);
     pdf.line(L, bottom + 50, L + 170, bottom + 50, { stroke: LINE });
     pdf.text(`For ${s.company_name}`, L, bottom + 63, { size: 8.5, fill: MUTED });
     pdf.line(R - 170, bottom + 50, R, bottom + 50, { stroke: LINE });
@@ -216,6 +225,7 @@ export function jobCompletionPdf(jcr, s) {
   y += 22;
   pdf.text('The above work has been satisfactorily repaired/replaced and found good working condition.', L + 5, y, { size: 9.5, fill: INK });
   y += 55;
+  stampAt(pdf, L + 310, y - 28, 92);
   pdf.text('Name/ Signature/ Tel No.:', L + 5, y, { size: 8.5, fill: INK });
   pdf.line(L + 115, y + 3, L + 270, y + 3, { stroke: '#000000' });
   y += 45;
@@ -356,6 +366,7 @@ export function invoicePdf(inv, lines, client, s, { payLink, generatedAt = Date.
     : inv.status === 'paid' ? [`Paid in full${inv.payment_method ? ' by ' + inv.payment_method.toLowerCase() : ''}. Thank you.`]
       : [`Please pay by ${fmtDay(inv.due_date)} and quote invoice number ${inv.number}.`, ...(bank.length ? ['', 'Bank transfer details:', ...bank] : []), ...(payLink ? [`Pay online: ${payLink}`] : [])];
   if (inv.notes && !credit) closing.push('', ...String(inv.notes).split('\n'));
+  const closingTop = y;
   for (const t of closing) {
     for (const ln of pdf.wrap(t, R - L, 10)) {
       if (y > PAGE_H - 60) { pdf.newPage(); header(); y = 130; }
@@ -363,6 +374,9 @@ export function invoicePdf(inv, lines, client, s, { payLink, generatedAt = Date.
       y += 14;
     }
   }
+
+  pdf.cur = pdf.pages[pdf.pages.length - 1];
+  stampAt(pdf, R - 100, Math.min(closingTop, PAGE_H - 55 - 82), 80);
 
   // footer on every page
   const contact = [s.company_phone, s.company_email, s.company_address].filter(Boolean).join('  |  ');
