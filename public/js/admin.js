@@ -481,20 +481,19 @@ async function soaDialog() {
     retick();
   };
   client.onchange = loadRows; from.onchange = retick; to.onchange = retick;
+  const openSoa = (kind) => {
+    const ids = rows.filter((r) => boxes.get(r.id).checked).map((r) => r.id);
+    if (!ids.length) { toast('Tick at least one invoice'); return; }
+    const c = clients.find((x) => String(x.id) === client.value);
+    window.open(`/api/app/statement/${kind}?client_id=${client.value}&ids=${ids.join(',')}&from=${from.value}&to=${to.value}&date=${to.value}&terms=${encodeURIComponent(terms.value)}&client_name=${encodeURIComponent(c ? c.name : '')}&_=${Date.now()}`, '_blank', 'noopener');
+  };
   modal(h('h2', {}, 'Statement of account'),
     h('p', { class: 'small muted' }, 'Only unpaid invoices are listed; paid, cancelled and credited invoices never appear. Amounts are shown without VAT. Untick an invoice to leave it out.'),
     field('Customer', client), h('div', { class: 'grid2' }, field('From invoice date', from), field('To / statement date', to)), field('Payment terms', terms),
     listBox, sumBox,
-    h('p', { class: 'actions' }, pdfLinkLazy(() => {
-      const ids = rows.filter((r) => boxes.get(r.id).checked).map((r) => r.id);
-      if (!ids.length) { toast('Tick at least one invoice'); return null; }
-      const c = clients.find((x) => String(x.id) === client.value);
-      return `/api/app/statement/pdf?client_id=${client.value}&ids=${ids.join(',')}&from=${from.value}&to=${to.value}&date=${to.value}&terms=${encodeURIComponent(terms.value)}&client_name=${encodeURIComponent(c ? c.name : '')}`;
-    }, 'Open statement PDF'), h('button', { class: 'btn alt', onclick: closeModal }, 'Close')));
+    h('p', { class: 'actions' }, h('button', { class: 'btn red', onclick: () => openSoa('pdf') }, 'Open statement PDF'), h('button', { class: 'btn alt', onclick: () => openSoa('xlsx') }, 'Download Excel'), h('button', { class: 'btn alt', onclick: closeModal }, 'Close')));
   await loadRows();
 }
-/** A button that builds its (fresh) PDF link when tapped. */
-const pdfLinkLazy = (build, label) => h('button', { class: 'btn red', onclick: () => { const u = build(); if (u) window.open(`${u}&_=${Date.now()}`, '_blank', 'noopener'); } }, label);
 
 function paidDialog(i, done) {
   const date = h('input', { type: 'date', value: todayIso() });

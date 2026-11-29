@@ -338,6 +338,26 @@ const addCol = (db, table, col, def) => { if (!hasCol(db, table, col)) db.exec(`
 const flag = (db, key) => { if (db.prepare('SELECT 1 FROM settings WHERE key=?').get(key)) return false; db.prepare("INSERT INTO settings(key,value) VALUES(?, '1')").run(key); return true; };
 
 /** One-time changes to databases created by earlier versions. */
+/** One-off data correction (requested 29 Nov 2026): for these 17 invoices the invoice date becomes the quotation date and the
+ *  due date is 90 days later (the customer's payment terms). Runs once per database, logs each change in Activity. */
+const FIX_INVOICE_DATES = [[4, 103], [14, 78], [17, 97], [19, 81], [21, 100], [22, 99], [23, 98], [25, 106], [27, 101], [30, 104], [33, 102], [34, 109], [36, 107], [54, 105], [57, 108], [64, 110], [65, 111]];
+function fixInvoiceDates(db) {
+  const KEY = 'fix_invoice_dates_2026_11_29';
+  if (db.prepare('SELECT 1 FROM settings WHERE key=?').get(KEY)) return;
+  const find = db.prepare(`SELECT i.id,i.number,i.issue_date,i.due_date,q.number qn,q.quote_date FROM invoices i JOIN quotations q ON q.id=i.quotation_id WHERE i.number=? AND q.number=?`);
+  const upd = db.prepare("UPDATE invoices SET issue_date=?, due_date=date(?, '+90 days') WHERE id=?");
+  const log = db.prepare('INSERT INTO activity(ts,user_id,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?)');
+  let done = 0;
+  for (const [q, inv] of FIX_INVOICE_DATES) {
+    const r = find.get(`DABTS/${inv}/26`, `DABTS/${q}`);
+    if (!r || !/^\d{4}-\d{2}-\d{2}$/.test(r.quote_date || '')) { console.warn(`[fix] invoice DABTS/${inv}/26 for quotation DABTS/${q} not found (or no quotation date): left unchanged`); continue; }
+    upd.run(r.quote_date, r.quote_date, r.id);
+    log.run(Date.now(), null, 'invoice dates corrected', 'invoice', r.id, `${r.number}: date ${r.issue_date} -> ${r.quote_date} (quotation ${r.qn} date), due ${r.due_date} -> +90 days`);
+    done++;
+  }
+  if (done) db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(KEY, `done ${done}`);
+}
+
 function migrate(db) {
   addCol(db, 'quotations', 'paid_at', 'TEXT'); // date the customer paid (set by the invoice, or by hand for jobs without one)
   addCol(db, 'quotations', 'manual_quotation', 'INTEGER NOT NULL DEFAULT 0'); // 1 = quotation was made manually (outside the app) and entered afterwards
@@ -346,6 +366,7 @@ function migrate(db) {
     addCol(db, 'quotations', 'po_no', "TEXT NOT NULL DEFAULT ''");
     db.exec("UPDATE quotations SET po_no=lpo WHERE lpo<>'' AND lower(lpo) NOT LIKE '%pending%'");
   }
+  fixInvoiceDates(db);
   addCol(db, 'partner_loans', 'settled_on', "TEXT NOT NULL DEFAULT ''"); // '' = still open
   addCol(db, 'partner_loans', 'settled_by', 'INTEGER');
   addCol(db, 'quotations', 'remarks', "TEXT NOT NULL DEFAULT ''"); // internal remarks, never printed

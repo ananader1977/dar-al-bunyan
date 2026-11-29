@@ -169,3 +169,37 @@ test('statement of account: only unpaid invoices, amounts excluding VAT, correct
     assert.throws(() => t.ctx.service.statementPdfBuffer({ clientId: cl[0].id, ids: [c.id] }), /Tick at least one/);
   } finally { await t.close(); }
 });
+
+test('statement of account in Excel, and the one-off invoice date correction', async () => {
+  const { openDb } = await import('../src/db.js');
+  const fsx = await import('node:fs');
+  const file = `/tmp/dab-fix-test-${process.pid}.db`;
+  for (const e of ['', '-wal', '-shm']) fsx.rmSync(file + e, { force: true });
+  const t = await startTestApp({ dbPath: file });
+  try {
+    await t.login('admin');
+    const q = (await t.call('admin', 'POST', '/api/app/quotations', t.quote({ lpo: '999' }))).body.quotation;
+    for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q.id}/${to}`);
+    const inv = (await t.call('admin', 'POST', `/api/app/quotations/${q.id}/invoice`, {})).body.invoice;
+    const r = await t.call('admin', 'GET', `/api/app/statement/xlsx?client_id=${inv.client_id}&ids=${inv.id}&date=2026-12-31&terms=90%20days`, undefined, { raw: true });
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get('content-type'), /spreadsheetml/);
+    const { readXlsx } = await import('../src/importer.js');
+    const sheets = readXlsx(Buffer.from(await r.arrayBuffer()));
+    assert.ok(JSON.stringify(sheets).includes('Cumulative Balance') && JSON.stringify(sheets).includes('Total'));
+    // the correction: fake the numbers of one of the 17 pairs, reopen the database and check dates
+    const db = t.ctx.db;
+    db.prepare('UPDATE quotations SET number=?, quote_date=? WHERE id=?').run('DABTS/4', '2026-08-01', q.id);
+    db.prepare('UPDATE invoices SET number=?, issue_date=?, due_date=? WHERE id=?').run('DABTS/103/26', '2026-11-10', '2026-12-10', inv.id);
+    db.prepare("DELETE FROM settings WHERE key='fix_invoice_dates_2026_11_29'").run();
+    const again = openDb(file);
+    const row = again.prepare('SELECT issue_date,due_date FROM invoices WHERE id=?').get(inv.id);
+    assert.equal(row.issue_date, '2026-08-01');
+    assert.equal(row.due_date, '2026-10-30');
+    again.prepare('UPDATE invoices SET issue_date=? WHERE id=?').run('2026-09-09', inv.id);
+    again.close();
+    const third = openDb(file); // runs only once: a later manual change is not overwritten
+    assert.equal(third.prepare('SELECT issue_date FROM invoices WHERE id=?').get(inv.id).issue_date, '2026-09-09');
+    third.close();
+  } finally { await t.close(); }
+});
