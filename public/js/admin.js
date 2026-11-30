@@ -342,7 +342,7 @@ export function shareKpis(f, { extra = [], collectedCard = false } = {}) {
       share(t.a, `${P.a} · ${P.aShare}% of profit`),
       share(t.bGross, `${P.b} · ${P.bShare}% of profit`),
       k('red', t.loans, `Personal loans taken by ${P.b}`),
-      k('red', t.payBackA, `To pay back to ${P.a}: costs ${num2(t.costsBack)} + loans ${num2(t.loans)}`))));
+      k('red', f.lpoMissing?.net || 0, `Accepted without LPO · ${f.lpoMissing?.count || 0} job(s), excl. VAT`))));
 }
 
 /** Profit − partner A − partner B = 0, and who receives what (only jobs the customer has paid). */

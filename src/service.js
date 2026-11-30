@@ -732,8 +732,11 @@ export function createService(ctx) {
     const A_ = { share: t.a, costsBack: t.costsBack, loansBack: t.loans, entitled: t.dueA, paid: paidTo('a') };
     const B_ = { share: t.bGross, loans: t.loans, entitled: t.dueB, paid: paidTo('b') };
     A_.balance = round2(A_.entitled - A_.paid); B_.balance = round2(B_.entitled - B_.paid);
+    // dashboard "still owed": each partner's share of (all revenue - other costs), less what was already paid to them
+    const base = round2(t.revenue - t.overheads), pa = f.partners.aShare / 100, baseA = round2(base * pa);
+    const owed = { a: round2(baseA - A_.paid), b: round2(base - baseA - B_.paid) };
     const open = round2(loans.filter((l) => !l.settled_on).reduce((a, l) => a + l.amount, 0)), settled = round2(loans.filter((l) => l.settled_on).reduce((a, l) => a + l.amount, 0));
-    return { loanTotals: { open, settled }, partners: f.partners, a: A_, b: B_, waiting: { revenue: t.revenueWaiting, jobCost: t.jobCostWaiting, profit: t.profitWaiting, jobs: t.jobsWaiting }, declinedCost: t.declinedCost, payments: pays, loans };
+    return { owed, loanTotals: { open, settled }, partners: f.partners, a: A_, b: B_, waiting: { revenue: t.revenueWaiting, jobCost: t.jobCostWaiting, profit: t.profitWaiting, jobs: t.jobsWaiting }, declinedCost: t.declinedCost, payments: pays, loans };
   }
   function savePayment(user, b) {
     const amount = round2(num(b.amount));
@@ -797,7 +800,7 @@ export function createService(ctx) {
     out.year = year;
     out.pendingExpenses = db.prepare("SELECT COUNT(*) n FROM expenses WHERE status='pending'").get().n;
     const p = partners();
-    out.balances = { a: p.a.balance, b: p.b.balance };
+    out.balances = p.owed;
     return out;
   }
 

@@ -58,7 +58,7 @@ export function createJobs(ctx) {
     const overdue = issued.filter((i) => i.due_date && i.due_date < today);
     const unpaid = issued.filter((i) => !(i.due_date && i.due_date < today));
     const p = svc.partners();
-    return { today, pendingQuotes, pendingExpenses, awaiting, unbilled, overdue, unpaid, balances: { a: p.a.balance, b: p.b.balance },
+    return { today, pendingQuotes, pendingExpenses, awaiting, unbilled, overdue, unpaid, balances: p.owed,
       empty: !(pendingQuotes.length || pendingExpenses.length || awaiting.length || unbilled.length || overdue.length || unpaid.length) };
   }
   async function sendWeekly(user = null) {
