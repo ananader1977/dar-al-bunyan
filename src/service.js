@@ -685,7 +685,7 @@ export function createService(ctx) {
     const paidIds = new Set(paidJobs.map((j) => j.id));
     const revenuePaid = sum(paidJobs, 'net');
     const jobCostPaid = sum(exps.filter((e) => e.quotation_id && paidIds.has(e.quotation_id)));
-    const payable = round2(revenuePaid - jobCostPaid - overheads);
+    const payable = round2(revenuePaid - jobCostPaid); // profit of the collected jobs; the other costs are paid back to Mohamed separately (costsBack)
     const a = shareA(payable), bGross = round2(payable - a), b = round2(bGross - loans);
     const costsBack = round2(jobCostPaid + overheads); // costs paid back to Mohamed now; costs of unpaid jobs wait for the customer's payment
     const months = {};
@@ -694,7 +694,7 @@ export function createService(ctx) {
     exps.forEach((e) => { const x = m(e.paid_on); x.cost += e.total; if (!e.quotation_id) x.overheads += e.total; else if (paidIds.has(e.quotation_id)) x.jobCostPaid += e.total; });
     loanRows.forEach((l) => { m(l.taken_on).loans += l.amount; });
     const monthly = Object.values(months).sort((x, y) => y.month.localeCompare(x.month)).map((x) => {
-      const p = round2(x.revenue - x.cost), pay = round2(x.revenuePaid - x.jobCostPaid - x.overheads), ma = shareA(pay), back = round2(x.jobCostPaid + x.overheads + x.loans);
+      const p = round2(x.revenue - x.cost), pay = round2(x.revenuePaid - x.jobCostPaid), ma = shareA(pay), back = round2(x.jobCostPaid + x.overheads + x.loans);
       return { month: x.month, revenue: round2(x.revenue), cost: round2(x.cost), profit: p, payable: pay, a: ma, bGross: round2(pay - ma), loans: round2(x.loans), b: round2(pay - ma - x.loans), payBack: back, dueA: round2(ma + back) };
     });
     const byType = {};
