@@ -140,21 +140,22 @@ test('Excel import and financial report follow the Dar Al Bunyan rules (declined
     assert.equal(f.totals.revenue, 3000);
     assert.equal(f.totals.cost, 1200);
     assert.equal(f.totals.profit, 1800);
-    // all costs (job 900 + other 300) come off first; the profit left (1800) is split 60/40
-    assert.equal(f.totals.payable, 1800);
-    assert.equal(f.totals.a, 1080);
-    assert.equal(f.totals.bGross, 720);
-    assert.equal(f.totals.costsBack, 1200);
-    assert.equal(f.totals.dueA, 1080 + 1200);
+    // only jobs whose invoice is paid count (revenue 1000, its job cost 400); the overheads (300) come off too: 300 left, split 60/40
+    assert.equal(f.totals.revenuePaid, 1000);
+    assert.equal(f.totals.payable, 300);
+    assert.equal(f.totals.a, 180);
+    assert.equal(f.totals.bGross, 120);
+    assert.equal(f.totals.costsBack, 700);
+    assert.equal(f.totals.dueA, 180 + 700);
     assert.equal(f.totals.declinedCost, 2000, 'declined job costs are carried by Mohamed');
     // a personal loan (Partners page) is deducted from Ramdas's share and paid back to Mohamed
     assert.equal((await t.call('admin', 'POST', '/api/app/expenses', { paid_on: '2026-06-15', cost_type: 'Personal Loan', amount: 500 })).status, 400, 'loans are not expenses');
     assert.equal((await t.call('admin', 'POST', '/api/app/partners/loans', { taken_on: '2026-06-15', amount: 500, note: 'personal loan' })).status, 200);
     const f2 = (await t.call('admin', 'GET', '/api/app/finance')).body;
-    assert.equal(f2.totals.a, 1080); assert.equal(f2.totals.bGross, 720); assert.equal(f2.totals.b, 220);
+    assert.equal(f2.totals.a, 180); assert.equal(f2.totals.bGross, 120); assert.equal(f2.totals.b, -380);
     assert.equal(f2.totals.profit, 1800, 'personal loans are not a company cost'); assert.equal(f2.totals.loans, 500);
     assert.equal(f2.totals.payable - f2.totals.a - f2.totals.bGross, 0);
-    assert.equal(f2.totals.payBackA, 1200 + 500);
+    assert.equal(f2.totals.payBackA, 700 + 500);
     assert.equal(f2.totals.dueA + f2.totals.dueB, f2.totals.revenuePaid, 'everything paid out equals the revenue received');
     const ex = (await t.call('admin', 'GET', '/api/app/expenses')).body.rows;
     const byKind = (k) => ex.filter((e) => e.kind === k);
@@ -162,13 +163,13 @@ test('Excel import and financial report follow the Dar Al Bunyan rules (declined
     assert.deepEqual(byKind('declined').map((e) => [e.profit, e.pay_back]), [[0, 0]]);
     assert.equal(ex.reduce((a, e) => a + e.revenue, 0), 3000, 'each job revenue shown once');
     assert.equal(ex.reduce((a, e) => a + e.share_a + e.share_b, 0), 1800, 'shares add up to the profit');
-    // profit is payable only when the customer has paid: DABTS/14 (no invoice) marked unpaid
+    // profit is payable only when the job's invoice is paid: the job paid flag (DABTS/14, no invoice) no longer moves it
     const q14 = db.prepare("SELECT id FROM quotations WHERE number='DABTS/14'").get().id;
     await t.call('admin', 'POST', `/api/app/quotations/${q14}/paid`, { paid: false });
     const f3 = (await t.call('admin', 'GET', '/api/app/finance')).body.totals;
     assert.equal(f3.profit, 1800, 'earned profit unchanged');
     assert.equal(f3.revenueWaiting, 2000); assert.equal(f3.jobCostWaiting, 500);
-    assert.equal(f3.payable, 1800 - 1500); assert.equal(f3.a, 180); assert.equal(f3.costsBack, 700);
+    assert.equal(f3.payable, 300); assert.equal(f3.a, 180); assert.equal(f3.costsBack, 700);
     assert.equal(f3.dueA + f3.dueB, f3.revenuePaid);
     const q12 = db.prepare("SELECT id FROM quotations WHERE number='DABTS/12'").get().id;
     assert.equal((await t.call('admin', 'POST', `/api/app/quotations/${q12}/paid`, { paid: false })).status, 400, 'jobs with an invoice are paid on the invoice');
@@ -176,8 +177,8 @@ test('Excel import and financial report follow the Dar Al Bunyan rules (declined
     // partner ledger: payments reduce what is still owed
     await t.call('admin', 'POST', '/api/app/partners/payments', { partner: 'a', amount: 1000, paid_on: '2026-10-21' });
     const pl = (await t.call('admin', 'GET', '/api/app/partners')).body;
-    assert.equal(pl.a.entitled, 1080 + 1200 + 500); assert.equal(pl.a.paid, 1000); assert.equal(pl.a.balance, 1780);
-    assert.equal(pl.b.balance, 220);
+    assert.equal(pl.a.entitled, 180 + 700 + 500); assert.equal(pl.a.paid, 1000); assert.equal(pl.a.balance, 380);
+    assert.equal(pl.b.balance, -380);
     const clients = t.ctx.db.prepare('SELECT name FROM clients ORDER BY name').all().map((c) => c.name);
     assert.deepEqual(clients, ['Meydan', 'RTA', 'Seddiqi']);
     assert.equal(t.ctx.settings().next_quote_no, '15');
