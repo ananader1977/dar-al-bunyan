@@ -338,7 +338,7 @@ export function shareKpis(f, { extra = [], collectedCard = false } = {}) {
         : k('', t.revenueWaiting, t.jobsWaiting ? `Waiting for customer payment · ${t.jobsWaiting} job(s), profit ${num2(t.profitWaiting)}` : 'Waiting for customer payment: none'),
       ...extra)),
     h('div', { class: 'kgroup' }, h('h3', {}, 'Partners (jobs the customer has paid)'), h('div', { class: 'kpis' },
-      share(t.payable, `Profit to share as per collection · ${t.jobs - t.jobsWaiting} paid invoice(s)`),
+      share(t.payable, `Profit to share as per collection · ${t.jobs - t.jobsWaiting} paid invoice(s) · ${t.revenue ? round2(t.revenuePaid / t.revenue * 100) : 0}% collected`),
       share(t.a, `${P.a} · ${P.aShare}% of profit`),
       share(t.bGross, `${P.b} · ${P.bShare}% of profit`),
       k('red', t.loans, `Personal loans taken by ${P.b}`),
