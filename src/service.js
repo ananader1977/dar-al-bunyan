@@ -685,19 +685,30 @@ export function createService(ctx) {
     const paidIds = new Set(paidJobs.map((j) => j.id));
     const revenuePaid = sum(paidJobs, 'net');
     const jobCostPaid = sum(exps.filter((e) => e.quotation_id && paidIds.has(e.quotation_id)));
-    const payable = round2(revenuePaid - jobCostPaid); // profit of the collected jobs; the other costs are paid back to Mohamed separately (costsBack)
+    // Cash-basis waterfall: collected revenue - costs of the collected jobs - overheads allocated by revenue (overheads / all revenue x collected revenue) - reserve %, split 60/40
+    const overheadRate = revenue > 0 ? overheads / revenue : 0;
+    const overheadAlloc = round2(revenuePaid * overheadRate);
+    const profitCollected = round2(revenuePaid - jobCostPaid - overheadAlloc);
+    const reservePct = Math.min(100, Math.max(0, num(s.profit_reserve_pct, 0)));
+    const reserve = round2(Math.max(0, profitCollected) * reservePct / 100);
+    const payable = round2(profitCollected - reserve);
     const a = shareA(payable), bGross = round2(payable - a), b = round2(bGross - loans);
+    // costs paid back to whoever paid them (expenses "Paid by"; Pending / Company count as Mohamed's): the collected jobs' costs, plus the overheads allocated to them
+    const payerOf = (e) => (String(e.paid_by || '').trim().toLowerCase() === String(s.partner_b).trim().toLowerCase() ? 'b' : 'a');
+    const reimb = { a: 0, b: 0 };
+    exps.forEach((e) => { if (e.quotation_id && paidIds.has(e.quotation_id)) reimb[payerOf(e)] += e.total; else if (!e.quotation_id && overheads > 0) reimb[payerOf(e)] += e.total * overheadAlloc / overheads; });
+    reimb.a = round2(reimb.a); reimb.b = round2(reimb.b);
     const who = (e) => String(e.paid_by || '').trim().toLowerCase();
     const costsBy = { a: sum(exps.filter((e) => who(e) === String(s.partner_a).trim().toLowerCase())), b: sum(exps.filter((e) => who(e) === String(s.partner_b).trim().toLowerCase())) };
-    costsBy.other = round2(cost - costsBy.a - costsBy.b); // paid by the company or still Pending: nobody to pay back
-    const costsBack = round2(jobCostPaid + overheads); // costs paid back to Mohamed now; costs of unpaid jobs wait for the customer's payment
+    costsBy.other = round2(cost - costsBy.a - costsBy.b);
+    const costsBack = reimb.a;
     const months = {};
     const m = (d) => (months[d.slice(0, 7)] ||= { month: d.slice(0, 7), revenue: 0, revenuePaid: 0, cost: 0, jobCostPaid: 0, overheads: 0, loans: 0 });
     jobs.forEach((j) => { const x = m(j.rev_date); x.revenue += j.net; if (paidIds.has(j.id)) x.revenuePaid += j.net; });
     exps.forEach((e) => { const x = m(e.paid_on); x.cost += e.total; if (!e.quotation_id) x.overheads += e.total; else if (paidIds.has(e.quotation_id)) x.jobCostPaid += e.total; });
     loanRows.forEach((l) => { m(l.taken_on).loans += l.amount; });
     const monthly = Object.values(months).sort((x, y) => y.month.localeCompare(x.month)).map((x) => {
-      const p = round2(x.revenue - x.cost), pay = round2(x.revenuePaid - x.jobCostPaid), ma = shareA(pay), back = round2(x.jobCostPaid + x.overheads + x.loans);
+      const p = round2(x.revenue - x.cost), pay = round2(x.revenuePaid - x.jobCostPaid - x.revenuePaid * overheadRate), ma = shareA(pay), back = round2(x.jobCostPaid + x.revenuePaid * overheadRate + x.loans);
       return { month: x.month, revenue: round2(x.revenue), cost: round2(x.cost), profit: p, payable: pay, a: ma, bGross: round2(pay - ma), loans: round2(x.loans), b: round2(pay - ma - x.loans), payBack: back, dueA: round2(ma + back) };
     });
     const byType = {};
@@ -714,7 +725,7 @@ export function createService(ctx) {
         revenue, cost, jobCost, overheads, profit, margin: revenue ? round2((profit / revenue) * 100) : 0, jobs: jobs.length,
         pendingPayment: round2(revenue - sum(jobs.filter((j) => j.invoice_status === 'paid'), 'net')), jobsPendingPayment: jobs.filter((j) => j.invoice_status !== 'paid').length, // accepted revenue minus the jobs whose invoice is really paid
         revenuePaid, jobCostPaid, payable, revenueWaiting: round2(revenue - revenuePaid), jobCostWaiting: round2(jobCost - jobCostPaid), profitWaiting: round2(profit - payable), jobsWaiting: jobs.length - paidJobs.length,
-        costsBy, loans, a, bGross, b, costsBack, payBackA: round2(costsBack + loans), loansBack: loans, dueA: round2(a + costsBack + loans), dueB: b,
+        costsBy, reimb, overheadRate: round2(overheadRate * 100), overheadAlloc, profitCollected, reservePct, reserve, loans, a, bGross, b, costsBack, payBackA: round2(costsBack + loans), loansBack: loans, dueA: round2(a + costsBack + loans), dueB: round2(b + reimb.b),
         declinedCost: sum(declined), pending: db.prepare("SELECT COUNT(*) n, COALESCE(SUM(total),0) s FROM expenses WHERE status<>'approved'").get(),
       },
       monthly,
@@ -735,9 +746,7 @@ export function createService(ctx) {
     const A_ = { share: t.a, costsBack: t.costsBack, loansBack: t.loans, entitled: t.dueA, paid: paidTo('a') };
     const B_ = { share: t.bGross, loans: t.loans, entitled: t.dueB, paid: paidTo('b') };
     A_.balance = round2(A_.entitled - A_.paid); B_.balance = round2(B_.entitled - B_.paid);
-    // dashboard "still owed": each partner's share of the profit earned (60/40) + the costs he paid himself (expenses 'Paid by'), less what was already paid to him
-    const pa = f.partners.aShare / 100, profA = round2(t.profit * pa);
-    const owed = { a: round2(profA + t.costsBy.a - A_.paid), b: round2(t.profit - profA + t.costsBy.b - B_.paid) };
+    const owed = { a: A_.balance, b: B_.balance };
     const open = round2(loans.filter((l) => !l.settled_on).reduce((a, l) => a + l.amount, 0)), settled = round2(loans.filter((l) => l.settled_on).reduce((a, l) => a + l.amount, 0));
     return { owed, loanTotals: { open, settled }, partners: f.partners, a: A_, b: B_, waiting: { revenue: t.revenueWaiting, jobCost: t.jobCostWaiting, profit: t.profitWaiting, jobs: t.jobsWaiting }, declinedCost: t.declinedCost, payments: pays, loans };
   }

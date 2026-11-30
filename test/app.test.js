@@ -140,26 +140,27 @@ test('Excel import and financial report follow the Dar Al Bunyan rules (declined
     assert.equal(f.totals.revenue, 3000);
     assert.equal(f.totals.cost, 1200);
     assert.equal(f.totals.profit, 1800);
-    // only jobs whose invoice is paid count (revenue 1000, its job cost 400); profit of the collected jobs = 600, split 60/40; the overheads (300) are paid back to Mohamed
+    // only jobs whose invoice is paid count (revenue 1000, its job cost 400); collected profit = 1000 - 400 job costs - 100 overheads allocated by revenue (300/3000 x 1000) = 500, split 60/40
     assert.equal(f.totals.costsBy.a + f.totals.costsBy.b + f.totals.costsBy.other, f.totals.cost, 'costs split by who paid them');
     const own = (await t.call('admin', 'GET', '/api/app/partners')).body.owed;
-    assert.equal(own.a + own.b, f.totals.profit + f.totals.costsBy.a + f.totals.costsBy.b, 'owed = profit + the costs the partners paid');
+    assert.equal(own.a + own.b, f.totals.revenuePaid, 'owed (before payments) = the revenue collected, shared out as costs back + profit');
     assert.equal(f.totals.revenuePaid, 1000);
-    assert.equal(f.totals.payable, 600);
-    assert.equal(f.totals.a, 360);
-    assert.equal(f.totals.bGross, 240);
-    assert.equal(f.totals.costsBack, 700);
-    assert.equal(f.totals.dueA, 360 + 700);
+    assert.equal(f.totals.overheadAlloc, 100);
+    assert.equal(f.totals.payable, 500);
+    assert.equal(f.totals.a, 300);
+    assert.equal(f.totals.bGross, 200);
+    assert.equal(f.totals.costsBack, 500);
+    assert.equal(f.totals.dueA, 300 + 500);
     assert.equal(f.totals.declinedCost, 2000, 'declined job costs are carried by Mohamed');
     // a personal loan (Partners page) is deducted from Ramdas's share and paid back to Mohamed
     assert.equal((await t.call('admin', 'POST', '/api/app/expenses', { paid_on: '2026-06-15', cost_type: 'Personal Loan', amount: 500 })).status, 400, 'loans are not expenses');
     assert.equal((await t.call('admin', 'POST', '/api/app/partners/loans', { taken_on: '2026-06-15', amount: 500, note: 'personal loan' })).status, 200);
     const f2 = (await t.call('admin', 'GET', '/api/app/finance')).body;
-    assert.equal(f2.totals.a, 360); assert.equal(f2.totals.bGross, 240); assert.equal(f2.totals.b, -260);
+    assert.equal(f2.totals.a, 300); assert.equal(f2.totals.bGross, 200); assert.equal(f2.totals.b, -300);
     assert.equal(f2.totals.profit, 1800, 'personal loans are not a company cost'); assert.equal(f2.totals.loans, 500);
     assert.equal(f2.totals.payable - f2.totals.a - f2.totals.bGross, 0);
-    assert.equal(f2.totals.payBackA, 700 + 500);
-    assert.equal(f2.totals.dueA + f2.totals.dueB, f2.totals.revenuePaid + f2.totals.overheads, 'paid out = revenue received + the other costs Mohamed carried');
+    assert.equal(f2.totals.payBackA, 500 + 500);
+    assert.equal(f2.totals.dueA + f2.totals.dueB, f2.totals.revenuePaid, 'everything paid out equals the revenue received');
     const ex = (await t.call('admin', 'GET', '/api/app/expenses')).body.rows;
     const byKind = (k) => ex.filter((e) => e.kind === k);
     assert.deepEqual(byKind('overhead').map((e) => [e.share_a, e.share_b]), [[-180, -120]]);
@@ -172,16 +173,17 @@ test('Excel import and financial report follow the Dar Al Bunyan rules (declined
     const f3 = (await t.call('admin', 'GET', '/api/app/finance')).body.totals;
     assert.equal(f3.profit, 1800, 'earned profit unchanged');
     assert.equal(f3.revenueWaiting, 2000); assert.equal(f3.jobCostWaiting, 500);
-    assert.equal(f3.payable, 600); assert.equal(f3.a, 360); assert.equal(f3.costsBack, 700);
-    assert.equal(f3.dueA + f3.dueB, f3.revenuePaid + 300);
+    assert.equal(f3.payable, 500); assert.equal(f3.a, 300); assert.equal(f3.costsBack, 500);
+    assert.equal(f3.dueA + f3.dueB, f3.revenuePaid);
     const q12 = db.prepare("SELECT id FROM quotations WHERE number='DABTS/12'").get().id;
     assert.equal((await t.call('admin', 'POST', `/api/app/quotations/${q12}/paid`, { paid: false })).status, 400, 'jobs with an invoice are paid on the invoice');
     await t.call('admin', 'POST', `/api/app/quotations/${q14}/paid`, { paid: true, date: '2026-10-20' });
     // partner ledger: payments reduce what is still owed
     await t.call('admin', 'POST', '/api/app/partners/payments', { partner: 'a', amount: 1000, paid_on: '2026-10-21' });
     const pl = (await t.call('admin', 'GET', '/api/app/partners')).body;
-    assert.equal(pl.a.entitled, 360 + 700 + 500); assert.equal(pl.a.paid, 1000); assert.equal(pl.a.balance, 560);
-    assert.equal(pl.b.balance, -260);
+    assert.equal(pl.a.entitled, 300 + 500 + 500); assert.equal(pl.a.paid, 1000); assert.equal(pl.a.balance, 300);
+    assert.equal(pl.b.balance, -300);
+    assert.deepEqual(pl.owed, { a: 300, b: -300 });
     const clients = t.ctx.db.prepare('SELECT name FROM clients ORDER BY name').all().map((c) => c.name);
     assert.deepEqual(clients, ['Meydan', 'RTA', 'Seddiqi']);
     assert.equal(t.ctx.settings().next_quote_no, '15');

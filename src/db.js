@@ -32,6 +32,7 @@ export const SETTING_DEFAULTS = {
   partner_a_share: '60',
   partner_b: 'Ramdas',
   partner_b_share: '40',
+  profit_reserve_pct: '0', // % of the collected profit held back before it is shared (bad debts / uncollected invoices)
   notify_email: '', // extra address copied on approval requests (optional)
   quote_terms: 'Prices are in UAE Dirhams (AED) and exclude VAT unless stated.\nThis quotation is valid for 30 days from the date of issue.\nPayment within 30 days of invoice.\nWork starts after receipt of the client LPO or written approval.',
   invoice_notes: 'Thank you for your business. Please quote the invoice number with your payment.',

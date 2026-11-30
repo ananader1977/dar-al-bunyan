@@ -281,7 +281,7 @@ export const adminViews = {
             inp('credit_prefix', 'Credit note prefix'), inp('next_credit_no', 'Next credit note number', { type: 'number' }),
             inp('vat_rate', 'VAT %', { type: 'number', step: '0.01' }), inp('quote_validity_days', 'Quotation valid (days)', { type: 'number' }), inp('payment_terms_days', 'Payment terms (days)', { type: 'number' }),
             inp('margin_target', 'Target margin %', { type: 'number' }), inp('margin_floor', 'Minimum margin %', { type: 'number' })),
-          h('h2', {}, 'Profit sharing'), h('div', { class: 'grid2' }, inp('partner_a', 'Partner A'), inp('partner_a_share', 'Partner A share %', { type: 'number' }), inp('partner_b', 'Partner B'), inp('partner_b_share', 'Partner B share %', { type: 'number' })))),
+          h('h2', {}, 'Profit sharing'), h('div', { class: 'grid2' }, inp('partner_a', 'Partner A'), inp('partner_a_share', 'Partner A share %', { type: 'number' }), inp('partner_b', 'Partner B'), inp('partner_b_share', 'Partner B share %', { type: 'number' }), inp('profit_reserve_pct', 'Reserve held back before sharing (%)', { type: 'number' })))),
       h('div', { class: 'card' }, h('h2', {}, 'Default texts and emails'), inp('quote_terms', 'Quotation terms and conditions', { rows: 5 }), inp('invoice_notes', 'Invoice notes', { rows: 3 }), inp('notify_email', 'Extra email for approval requests (optional)', { type: 'email' }),
         field('Weekly reminder email', f.weekly_email, 'Quotations and expenses waiting for approval, quotations without an answer, jobs not invoiced, overdue invoices and partner balances.'),
         h('p', { class: 'actions' }, h('button', { class: 'btn alt sm', onclick: async () => { if (confirm('Send the weekly reminder to everyone now?')) { const x = await run(() => A('POST', '/weekly-email', {})); if (x) toast(`Weekly reminder: ${x.status}`); } } }, 'Send the weekly reminder now'))),
@@ -351,6 +351,10 @@ function splitCheck(f) {
   const rest = round2(t.payable - t.a - t.bGross);
   const row = (label, v, cls = '') => h('tr', { class: cls }, h('td', {}, label), h('td', { class: `num${v < 0 ? ' negtxt' : ''}` }, num2(v)));
   return h('div', { class: 'card splitcheck' }, h('h2', {}, 'Profit sharing check'), h('table', {}, h('tbody', {},
+    row('Revenue collected (paid invoices, excl. VAT)', t.revenuePaid),
+    row('− Costs of the collected jobs', -t.jobCostPaid),
+    row(`− Other costs allocated by revenue (${t.overheadRate}% of revenue)`, -t.overheadAlloc),
+    row(`− Reserve held back (${t.reservePct}%)`, -t.reserve),
     row('Profit to share (paid jobs)', t.payable, 'strong'),
     row(`− ${P.a} ${P.aShare}%`, -t.a),
     row(`− ${P.b} ${P.bShare}%`, -t.bGross),
