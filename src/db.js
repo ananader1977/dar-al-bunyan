@@ -491,6 +491,27 @@ function fixChequePayments2(db) {
   if (done) db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(KEY, `done ${done}`);
 }
 
+/** One-off (30 Nov 2026, third pass): DABTS/119/26 (cheque 09-Nov-2026) was not created by fixChequePayments2: retry on its own, logging why if it still cannot. */
+function fixInvoice119(db) {
+  const KEY = 'fix_invoice_119_2026_11_30';
+  if (db.prepare('SELECT 1 FROM settings WHERE key=?').get(KEY)) return;
+  const ref2 = 'ADCB cheque 014359 dated 09-Nov-2026 (16,170.00 for DABTS/75, 76, 77, 79, 119)';
+  const q = db.prepare("SELECT * FROM quotations WHERE number='DABTS/44'").get();
+  if (!q) { console.warn('[fix] DABTS/119/26: quotation DABTS/44 not found'); return; }
+  if (db.prepare("SELECT 1 FROM invoices WHERE number='DABTS/119/26'").get()) { db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(KEY, 'exists'); return; }
+  const have = db.prepare("SELECT * FROM invoices WHERE quotation_id=? AND status<>'cancelled'").get(q.id);
+  if (have) { console.warn(`[fix] DABTS/119/26: DABTS/44 already has invoice ${have.number} (${have.status}, ${have.total}): left unchanged`); return; }
+  if (q.status !== 'accepted') { console.warn(`[fix] DABTS/119/26: DABTS/44 is ${q.status}, not accepted: left unchanged`); return; }
+  const id = Number(db.prepare(`INSERT INTO invoices(number,quotation_id,client_id,subject,issue_date,due_date,lpo,net,vat_rate,vat,total,status,paid_at,payment_method,payment_ref,pay_token,notes,created_at)
+    VALUES('DABTS/119/26',?,?,?,?,?,?,?,?,?,?,'paid','2026-11-09','Cheque',?,?,'',?)`).run(q.id, q.client_id, q.subject, q.quote_date, q.quote_date, q.lpo, q.net, q.vat_rate, q.vat, q.total, ref2,
+    Math.random().toString(36).slice(2) + Date.now().toString(36), Date.now()).lastInsertRowid);
+  for (const [i, l] of db.prepare('SELECT * FROM quote_lines WHERE quotation_id=? ORDER BY pos').all(q.id).entries())
+    db.prepare('INSERT INTO invoice_lines(invoice_id,pos,description,qty,unit,unit_price,amount) VALUES(?,?,?,?,?,?,?)').run(id, i + 1, l.description, l.qty, l.unit, l.unit_price, l.amount);
+  db.prepare("UPDATE quotations SET paid_at='2026-11-09' WHERE id=?").run(q.id);
+  db.prepare('INSERT INTO activity(ts,user_id,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?)').run(Date.now(), null, 'payment details corrected', 'invoice', id, `DABTS/119/26 created for DABTS/44 and paid 2026-11-09 by ${ref2}`);
+  db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(KEY, 'created');
+}
+
 /** An invoice (and its credit note) always belongs to the same customer as its quotation: after the customer of a quotation
  *  is corrected, invoices already issued follow. Returns the number of invoices changed. */
 export function syncInvoiceClients(db, user = null) {
@@ -520,6 +541,7 @@ function migrate(db) {
   restorePaidFlags(db);
   fixChequePayments(db);
   fixChequePayments2(db);
+  fixInvoice119(db);
   syncInvoiceClients(db);
   addCol(db, 'partner_loans', 'settled_on', "TEXT NOT NULL DEFAULT ''"); // '' = still open
   addCol(db, 'partner_loans', 'settled_by', 'INTEGER');

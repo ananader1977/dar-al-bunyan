@@ -321,7 +321,7 @@ export const adminViews = {
 // ---------- shared finance pieces ----------
 /** Dashboard card: money collected = invoices marked as paid. */
 function collectedKpi(c = { count: 0, net: 0, total: 0 }) {
-  return h('div', { class: 'kpi green', title: `Including VAT: ${money(c.total)}` }, h('b', {}, money(c.net)), h('span', {}, `Collected amounts · ${c.count} paid invoice(s), excl. VAT`));
+  return h('div', { class: 'kpi green', title: `Excluding VAT: ${money(c.net)}` }, h('b', {}, money(c.total)), h('span', {}, `Collected amounts · ${c.count} paid invoice(s), incl. VAT`));
 }
 /** The same statistics on the dashboard, the Expenses page and the Financial report, in two groups. */
 export function shareKpis(f, { extra = [], collectedCard = false } = {}) {
