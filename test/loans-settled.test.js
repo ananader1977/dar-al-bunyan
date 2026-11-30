@@ -404,3 +404,38 @@ test('one-off: cheque details replace "Imported as paid" on the invoices the che
     again.close();
   } finally { await t.close(); }
 });
+
+test('one-off: second cheque paid, 78/81 unpaid, DABTS/119/26 created for DABTS/44', async () => {
+  const { openDb } = await import('../src/db.js');
+  const fsx = await import('node:fs');
+  const file = `/tmp/dab-cheque2-test-${process.pid}.db`;
+  for (const e of ['', '-wal', '-shm']) fsx.rmSync(file + e, { force: true });
+  const t = await startTestApp({ dbPath: file });
+  try {
+    await t.login('admin');
+    const mk = async (num, total, paid) => {
+      const q = (await t.call('admin', 'POST', '/api/app/quotations', t.quote({ lpo: '1' }))).body.quotation;
+      for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q.id}/${to}`);
+      const inv = (await t.call('admin', 'POST', `/api/app/quotations/${q.id}/invoice`, {})).body.invoice;
+      if (paid) t.ctx.db.prepare("UPDATE invoices SET number=?, total=?, status='paid', paid_at='2026-07-01', payment_method='Bank transfer', payment_ref='Imported as paid' WHERE id=?").run(num, total, inv.id);
+      return { q, inv };
+    };
+    const a = await mk('DABTS/78/26', 3780, true);
+    const b = await mk('DABTS/76/26', 3255, true);
+    const c = await mk('DABTS/79/26', 2415, true);
+    const d = await t.call('admin', 'POST', '/api/app/quotations', t.quote({ lpo: '202603431' }));
+    const q44 = d.body.quotation;
+    for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q44.id}/${to}`);
+    const db = t.ctx.db;
+    db.prepare("UPDATE quotations SET number='DABTS/44', status='accepted', total=5040 WHERE id=?").run(q44.id);
+    db.prepare("DELETE FROM settings WHERE key='fix_cheque_payments2_2026_11_30'").run();
+    const again = openDb(file);
+    assert.equal(again.prepare("SELECT status FROM invoices WHERE number='DABTS/78/26'").get().status, 'issued');
+    assert.equal(again.prepare("SELECT payment_method m FROM invoices WHERE number='DABTS/76/26'").get().m, 'Cheque');
+    assert.equal(again.prepare("SELECT paid_at p FROM invoices WHERE number='DABTS/79/26'").get().p, '2026-11-09');
+    const n = again.prepare("SELECT status,total,quotation_id FROM invoices WHERE number='DABTS/119/26'").get();
+    assert.equal(n.status, 'paid'); assert.equal(n.total, 5040); assert.equal(n.quotation_id, q44.id);
+    assert.ok(again.prepare('SELECT COUNT(*) c FROM invoice_lines WHERE invoice_id=(SELECT id FROM invoices WHERE number=?)').get('DABTS/119/26').c >= 1);
+    again.close();
+  } finally { await t.close(); }
+});

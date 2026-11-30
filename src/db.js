@@ -454,6 +454,43 @@ function fixChequePayments(db) {
   if (done) db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(KEY, `done ${done}`);
 }
 
+/** One-off (30 Nov 2026, second pass): user confirmed cheque 2 (09-Nov-2026, 16,170.00) = DABTS/75, 76, 77, 79, 119 and cheque 1 = 73, 74;
+ *  every other imported-as-paid invoice (78/26, 81/26) is unpaid. DABTS/119/26 is raised for quotation DABTS/44 (4,800 + VAT = 5,040, PO 202603431). */
+function fixChequePayments2(db) {
+  const KEY = 'fix_cheque_payments2_2026_11_30';
+  if (db.prepare('SELECT 1 FROM settings WHERE key=?').get(KEY)) return;
+  const ref2 = 'ADCB cheque 014359 dated 09-Nov-2026 (16,170.00 for DABTS/75, 76, 77, 79, 119)';
+  const log = (id, what) => db.prepare('INSERT INTO activity(ts,user_id,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?)').run(Date.now(), null, 'payment details corrected', 'invoice', id, what);
+  let done = 0;
+  for (const [num, total] of [['DABTS/76/26', 3255], ['DABTS/79/26', 2415]]) {
+    const inv = db.prepare('SELECT id,quotation_id,total,status,payment_ref FROM invoices WHERE number=?').get(num);
+    if (!inv || inv.status !== 'paid' || inv.payment_ref !== 'Imported as paid' || Math.abs(inv.total - total) > 0.005) continue;
+    db.prepare("UPDATE invoices SET paid_at='2026-11-09', payment_method='Cheque', payment_ref=? WHERE id=?").run(ref2, inv.id);
+    db.prepare("UPDATE quotations SET paid_at='2026-11-09' WHERE id=?").run(inv.quotation_id);
+    log(inv.id, `${num}: paid 2026-11-09 by ${ref2}`); done++;
+  }
+  for (const num of ['DABTS/78/26', 'DABTS/81/26']) {
+    const inv = db.prepare('SELECT id,quotation_id,status,payment_ref FROM invoices WHERE number=?').get(num);
+    if (!inv || inv.status !== 'paid' || inv.payment_ref !== 'Imported as paid') continue;
+    db.prepare("UPDATE invoices SET status='issued', paid_at=NULL, payment_method='', payment_ref='' WHERE id=?").run(inv.id);
+    db.prepare('UPDATE quotations SET paid_at=NULL WHERE id=?').run(inv.quotation_id);
+    log(inv.id, `${num}: not in the cheques, marked unpaid`); done++;
+  }
+  const q = db.prepare("SELECT * FROM quotations WHERE number='DABTS/44'").get();
+  if (q && q.status === 'accepted' && Math.abs(q.total - 5040) < 0.005
+      && !db.prepare("SELECT 1 FROM invoices WHERE quotation_id=? AND status<>'cancelled'").get(q.id)
+      && !db.prepare("SELECT 1 FROM invoices WHERE number='DABTS/119/26'").get()) {
+    const id = Number(db.prepare(`INSERT INTO invoices(number,quotation_id,client_id,subject,issue_date,due_date,lpo,net,vat_rate,vat,total,status,paid_at,payment_method,payment_ref,pay_token,notes,created_at)
+      VALUES('DABTS/119/26',?,?,?,?,?,?,?,?,?,?,'paid','2026-11-09','Cheque',?,?,'',?)`).run(q.id, q.client_id, q.subject, q.quote_date, q.quote_date, q.lpo, q.net, q.vat_rate, q.vat, q.total, ref2,
+      Math.random().toString(36).slice(2) + Date.now().toString(36), Date.now()).lastInsertRowid);
+    for (const [i, l] of db.prepare('SELECT * FROM quote_lines WHERE quotation_id=? ORDER BY pos').all(q.id).entries())
+      db.prepare('INSERT INTO invoice_lines(invoice_id,pos,description,qty,unit,unit_price,amount) VALUES(?,?,?,?,?,?,?)').run(id, i + 1, l.description, l.qty, l.unit, l.unit_price, l.amount);
+    db.prepare("UPDATE quotations SET paid_at='2026-11-09' WHERE id=?").run(q.id);
+    log(id, `DABTS/119/26 created for DABTS/44 and paid 2026-11-09 by ${ref2}`); done++;
+  }
+  if (done) db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(KEY, `done ${done}`);
+}
+
 /** An invoice (and its credit note) always belongs to the same customer as its quotation: after the customer of a quotation
  *  is corrected, invoices already issued follow. Returns the number of invoices changed. */
 export function syncInvoiceClients(db, user = null) {
@@ -482,6 +519,7 @@ function migrate(db) {
   fixManualNumbers(db);
   restorePaidFlags(db);
   fixChequePayments(db);
+  fixChequePayments2(db);
   syncInvoiceClients(db);
   addCol(db, 'partner_loans', 'settled_on', "TEXT NOT NULL DEFAULT ''"); // '' = still open
   addCol(db, 'partner_loans', 'settled_by', 'INTEGER');
