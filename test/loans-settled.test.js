@@ -383,3 +383,24 @@ test('one-off: paid flags removed by the short-lived correction are restored', a
     again.close();
   } finally { await t.close(); }
 });
+
+test('one-off: cheque details replace "Imported as paid" on the invoices the cheques cover', async () => {
+  const { openDb } = await import('../src/db.js');
+  const fsx = await import('node:fs');
+  const file = `/tmp/dab-cheque-test-${process.pid}.db`;
+  for (const e of ['', '-wal', '-shm']) fsx.rmSync(file + e, { force: true });
+  const t = await startTestApp({ dbPath: file });
+  try {
+    await t.login('admin');
+    const q = (await t.call('admin', 'POST', '/api/app/quotations', t.quote({ lpo: '1' }))).body.quotation;
+    for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q.id}/${to}`);
+    const inv = (await t.call('admin', 'POST', `/api/app/quotations/${q.id}/invoice`, {})).body.invoice;
+    const db = t.ctx.db;
+    db.prepare("UPDATE invoices SET number='DABTS/75/26', total=420, status='paid', paid_at='2026-07-06', payment_method='Bank transfer', payment_ref='Imported as paid' WHERE id=?").run(inv.id);
+    db.prepare("DELETE FROM settings WHERE key='fix_cheque_payments_2026_11_30'").run();
+    const again = openDb(file);
+    const r = again.prepare('SELECT paid_at,payment_method,payment_ref FROM invoices WHERE id=?').get(inv.id);
+    assert.equal(r.paid_at, '2026-11-09'); assert.equal(r.payment_method, 'Cheque'); assert.match(r.payment_ref, /014359/);
+    again.close();
+  } finally { await t.close(); }
+});

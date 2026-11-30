@@ -431,6 +431,29 @@ function restorePaidFlags(db) {
   db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(KEY, `done ${done}`);
 }
 
+/** One-off (30 Nov 2026): real payment details for invoices that were marked paid by the import, from the two ADCB cheques received.
+ *  Cheque 1 (12-Oct-2026, 16,527.00) = DABTS/73/26 + DABTS/74/26; cheque 2 (09-Nov-2026, 16,170.00) lists DABTS/75/26 (420.00) and DABTS/77/26 (5,040.00) with amounts equal to the app's. */
+const CHEQUE_PAYMENTS = [
+  ['DABTS/73/26', 14910, '2026-10-12', 'ADCB cheque 014171 dated 12-Oct-2026 (16,527.00 for DABTS/73/26 + DABTS/74/26)'],
+  ['DABTS/74/26', 1617, '2026-10-12', 'ADCB cheque 014171 dated 12-Oct-2026 (16,527.00 for DABTS/73/26 + DABTS/74/26)'],
+  ['DABTS/75/26', 420, '2026-11-09', 'ADCB cheque 014359 dated 09-Nov-2026 (16,170.00, remittance lists DABTS/75/26, 76, 77, 78)'],
+  ['DABTS/77/26', 5040, '2026-11-09', 'ADCB cheque 014359 dated 09-Nov-2026 (16,170.00, remittance lists DABTS/75/26, 76, 77, 78)']];
+function fixChequePayments(db) {
+  const KEY = 'fix_cheque_payments_2026_11_30';
+  if (db.prepare('SELECT 1 FROM settings WHERE key=?').get(KEY)) return;
+  let done = 0;
+  for (const [num, total, date, ref] of CHEQUE_PAYMENTS) {
+    const inv = db.prepare('SELECT id,quotation_id,total,status,payment_ref FROM invoices WHERE number=?').get(num);
+    if (!inv) continue;
+    if (inv.status !== 'paid' || inv.payment_ref !== 'Imported as paid' || Math.abs(inv.total - total) > 0.005) { console.warn(`[fix] ${num} is not as expected for the cheque details: left unchanged`); continue; }
+    db.prepare("UPDATE invoices SET paid_at=?, payment_method='Cheque', payment_ref=? WHERE id=?").run(date, ref, inv.id);
+    db.prepare('UPDATE quotations SET paid_at=? WHERE id=?').run(date, inv.quotation_id);
+    db.prepare('INSERT INTO activity(ts,user_id,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?)').run(Date.now(), null, 'payment details corrected', 'invoice', inv.id, `${num}: paid ${date} by ${ref}`);
+    done++;
+  }
+  if (done) db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(KEY, `done ${done}`);
+}
+
 /** An invoice (and its credit note) always belongs to the same customer as its quotation: after the customer of a quotation
  *  is corrected, invoices already issued follow. Returns the number of invoices changed. */
 export function syncInvoiceClients(db, user = null) {
@@ -458,6 +481,7 @@ function migrate(db) {
   fixLpoCorrections(db);
   fixManualNumbers(db);
   restorePaidFlags(db);
+  fixChequePayments(db);
   syncInvoiceClients(db);
   addCol(db, 'partner_loans', 'settled_on', "TEXT NOT NULL DEFAULT ''"); // '' = still open
   addCol(db, 'partner_loans', 'settled_by', 'INTEGER');
