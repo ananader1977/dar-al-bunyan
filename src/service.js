@@ -725,6 +725,11 @@ export function createService(ctx) {
         revenue, cost, jobCost, overheads, profit, margin: revenue ? round2((profit / revenue) * 100) : 0, jobs: jobs.length,
         pendingPayment: round2(revenue - sum(jobs.filter((j) => j.invoice_status === 'paid'), 'net')), jobsPendingPayment: jobs.filter((j) => j.invoice_status !== 'paid').length, // accepted revenue minus the jobs whose invoice is really paid
         revenuePaid, jobCostPaid, payable, revenueWaiting: round2(revenue - revenuePaid), jobCostWaiting: round2(jobCost - jobCostPaid), profitWaiting: round2(profit - payable), jobsWaiting: jobs.length - paidJobs.length,
+        uncollected: (() => { // what the partners will get once the uncollected invoices are paid: profit of the rest (60/40) + the costs not yet paid back, per "Paid by"
+          const prof = round2(profit - profitCollected), pA = shareA(prof);
+          const cA = round2(costsBy.a + costsBy.other - reimb.a), cB = round2(costsBy.b - reimb.b);
+          return { revenue: round2(revenue - revenuePaid), profit: prof, a: pA, b: round2(prof - pA), costsA: cA, costsB: cB, dueA: round2(pA + cA), dueB: round2(prof - pA + cB) };
+        })(),
         costsBy, reimb, overheadRate: round2(overheadRate * 100), overheadAlloc, profitCollected, reservePct, reserve, loans, a, bGross, b, costsBack, payBackA: round2(costsBack + loans), loansBack: loans, dueA: round2(a + costsBack + loans), dueB: round2(b + reimb.b),
         declinedCost: sum(declined), pending: db.prepare("SELECT COUNT(*) n, COALESCE(SUM(total),0) s FROM expenses WHERE status<>'approved'").get(),
       },

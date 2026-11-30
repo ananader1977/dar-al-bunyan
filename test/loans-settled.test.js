@@ -460,3 +460,15 @@ test('one-off: an existing unpaid DABTS/119/26 is marked paid by cheque', async 
     again.close();
   } finally { await t.close(); }
 });
+
+test('finance: uncollected share = profit of the uncollected jobs split 60/40 + costs not yet paid back, per Paid by', async () => {
+  const t = await startTestApp();
+  try {
+    await t.login('admin');
+    const f = (await t.call('admin', 'GET', '/api/app/finance')).body.totals;
+    const u = f.uncollected;
+    assert.equal(u.revenue, Math.round((f.revenue - f.revenuePaid) * 100) / 100);
+    assert.equal(Math.round((u.a + u.b) * 100) / 100, u.profit);
+    assert.equal(Math.round((f.dueA + f.dueB + u.dueA + u.dueB + f.reserve) * 100) / 100, Math.round((f.profit + f.costsBy.a + f.costsBy.b + f.costsBy.other + f.reserve + f.loans - f.loans) * 100) / 100);
+  } finally { await t.close(); }
+});
