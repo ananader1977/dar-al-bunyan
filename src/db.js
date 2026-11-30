@@ -512,6 +512,21 @@ function fixInvoice119(db) {
   db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(KEY, 'created');
 }
 
+/** One-off (30 Nov 2026, fourth pass): invoice DABTS/119/26 already exists (unpaid) on DABTS/44: record cheque 2 on it. */
+function fixInvoice119Paid(db) {
+  const KEY = 'fix_invoice_119_paid_2026_11_30';
+  if (db.prepare('SELECT 1 FROM settings WHERE key=?').get(KEY)) return;
+  const inv = db.prepare("SELECT id,quotation_id,total,status FROM invoices WHERE number='DABTS/119/26'").get();
+  if (!inv) return;
+  const ref2 = 'ADCB cheque 014359 dated 09-Nov-2026 (16,170.00 for DABTS/75, 76, 77, 79, 119)';
+  if (inv.status === 'issued' && Math.abs(inv.total - 5040) < 0.005) {
+    db.prepare("UPDATE invoices SET status='paid', paid_at='2026-11-09', payment_method='Cheque', payment_ref=? WHERE id=?").run(ref2, inv.id);
+    if (inv.quotation_id) db.prepare("UPDATE quotations SET paid_at='2026-11-09' WHERE id=?").run(inv.quotation_id);
+    db.prepare('INSERT INTO activity(ts,user_id,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?)').run(Date.now(), null, 'payment details corrected', 'invoice', inv.id, `DABTS/119/26: paid 2026-11-09 by ${ref2}`);
+  } else console.warn(`[fix] DABTS/119/26 is ${inv.status} / ${inv.total}: left unchanged`);
+  db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(KEY, 'done');
+}
+
 /** An invoice (and its credit note) always belongs to the same customer as its quotation: after the customer of a quotation
  *  is corrected, invoices already issued follow. Returns the number of invoices changed. */
 export function syncInvoiceClients(db, user = null) {
@@ -542,6 +557,7 @@ function migrate(db) {
   fixChequePayments(db);
   fixChequePayments2(db);
   fixInvoice119(db);
+  fixInvoice119Paid(db);
   syncInvoiceClients(db);
   addCol(db, 'partner_loans', 'settled_on', "TEXT NOT NULL DEFAULT ''"); // '' = still open
   addCol(db, 'partner_loans', 'settled_by', 'INTEGER');

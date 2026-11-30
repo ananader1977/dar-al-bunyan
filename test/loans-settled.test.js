@@ -439,3 +439,24 @@ test('one-off: second cheque paid, 78/81 unpaid, DABTS/119/26 created for DABTS/
     again.close();
   } finally { await t.close(); }
 });
+
+test('one-off: an existing unpaid DABTS/119/26 is marked paid by cheque', async () => {
+  const { openDb } = await import('../src/db.js');
+  const fsx = await import('node:fs');
+  const file = `/tmp/dab-cheque119-test-${process.pid}.db`;
+  for (const e of ['', '-wal', '-shm']) fsx.rmSync(file + e, { force: true });
+  const t = await startTestApp({ dbPath: file });
+  try {
+    await t.login('admin');
+    const q = (await t.call('admin', 'POST', '/api/app/quotations', t.quote({ lpo: '1' }))).body.quotation;
+    for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q.id}/${to}`);
+    const inv = (await t.call('admin', 'POST', `/api/app/quotations/${q.id}/invoice`, {})).body.invoice;
+    const db = t.ctx.db;
+    db.prepare("UPDATE invoices SET number='DABTS/119/26', total=5040 WHERE id=?").run(inv.id);
+    db.prepare("DELETE FROM settings WHERE key='fix_invoice_119_paid_2026_11_30'").run();
+    const again = openDb(file);
+    const r = again.prepare("SELECT status,paid_at,payment_method m FROM invoices WHERE number='DABTS/119/26'").get();
+    assert.equal(r.status, 'paid'); assert.equal(r.paid_at, '2026-11-09'); assert.equal(r.m, 'Cheque');
+    again.close();
+  } finally { await t.close(); }
+});
