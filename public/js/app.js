@@ -258,7 +258,7 @@ const VIEWS = {
       const p = d.finance.partners;
       kids.push(h('div', { class: 'card' }, h('div', { class: 'actions' }, h('h2', {}, `${d.year} so far`), h('a', { class: 'btn link', href: '#finance' }, 'Full financial report'), h('a', { class: 'btn link', href: '#partners' }, 'Partners')),
         shareKpis(d.finance, { collectedCard: true, extra: [h('div', { class: `kpi${d.finance.totals.pendingPayment ? ' red' : ''}`, title: 'Revenue of accepted quotations minus the jobs whose invoice is marked paid' }, h('b', {}, money(d.finance.totals.pendingPayment)), h('span', {}, `Pending payment · ${d.finance.totals.jobsPendingPayment} job(s), excl. VAT`))] }),
-        h('div', { class: 'kpis' }, h('div', { class: 'kpi' }, h('b', {}, money(d.balances.a)), h('span', {}, `Still owed to ${p.a} · ${p.aShare}% of revenue less other costs, after payments`)), h('div', { class: 'kpi' }, h('b', {}, money(d.balances.b)), h('span', {}, `Still owed to ${p.b} · ${p.bShare}% of revenue less other costs, after payments`)),
+        h('div', { class: 'kpis' }, h('div', { class: 'kpi' }, h('b', {}, money(d.balances.a)), h('span', {}, `Still owed to ${p.a} · ${p.aShare}% of profit + costs he paid, after payments`)), h('div', { class: 'kpi' }, h('b', {}, money(d.balances.b)), h('span', {}, `Still owed to ${p.b} · ${p.bShare}% of profit + costs he paid, after payments`)),
           d.pendingExpenses ? h('div', { class: 'kpi red' }, h('b', {}, d.pendingExpenses), h('span', {}, 'Expenses waiting for approval')) : null)));
     }
     kids.push(dashboardCharts(d));

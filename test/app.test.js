@@ -141,6 +141,9 @@ test('Excel import and financial report follow the Dar Al Bunyan rules (declined
     assert.equal(f.totals.cost, 1200);
     assert.equal(f.totals.profit, 1800);
     // only jobs whose invoice is paid count (revenue 1000, its job cost 400); profit of the collected jobs = 600, split 60/40; the overheads (300) are paid back to Mohamed
+    assert.equal(f.totals.costsBy.a + f.totals.costsBy.b + f.totals.costsBy.other, f.totals.cost, 'costs split by who paid them');
+    const own = (await t.call('admin', 'GET', '/api/app/partners')).body.owed;
+    assert.equal(own.a + own.b, f.totals.profit + f.totals.costsBy.a + f.totals.costsBy.b, 'owed = profit + the costs the partners paid');
     assert.equal(f.totals.revenuePaid, 1000);
     assert.equal(f.totals.payable, 600);
     assert.equal(f.totals.a, 360);
