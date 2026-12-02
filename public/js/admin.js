@@ -326,6 +326,7 @@ function collectedKpi(c = { count: 0, net: 0, total: 0 }) {
 /** The same statistics on the dashboard, the Expenses page and the Financial report, in two groups. */
 export function shareKpis(f, { extra = [], collectedCard = false } = {}) {
   const t = f.totals, P = f.partners;
+  const fullA = round2(t.profit * P.aShare / 100), fullB = round2(t.profit - fullA);
   // the profit-share cards stay green and never go below zero: until collections cover the costs there is nothing to share (the real figure is in the tooltip)
   const share = (val, label) => h('div', { class: 'kpi green', title: val < 0 ? `Collections have not covered the costs yet: ${money(val)}` : '' }, h('b', {}, money(Math.max(0, val))), h('span', {}, label));
   const k = (cls, val, label) => h('div', { class: `kpi${cls ? ' ' + cls : ''}${val < 0 ? ' neg' : ''}` }, h('b', {}, money(val)), h('span', {}, label));
@@ -338,9 +339,9 @@ export function shareKpis(f, { extra = [], collectedCard = false } = {}) {
         : k('', t.revenueWaiting, t.jobsWaiting ? `Waiting for customer payment · ${t.jobsWaiting} job(s), profit ${num2(t.profitWaiting)}` : 'Waiting for customer payment: none'),
       ...extra)),
     h('div', { class: 'kgroup' }, h('h3', {}, 'Partners (jobs the customer has paid)'), h('div', { class: 'kpis' },
-      share(t.payable, `Profit to share as per collection · ${t.jobs - t.jobsWaiting} paid invoice(s) · ${t.revenue ? round2(t.revenuePaid / t.revenue * 100) : 0}% collected`),
-      share(t.a, `${P.a} · ${P.aShare}% of profit`),
-      share(t.bGross, `${P.b} · ${P.bShare}% of profit`),
+      share(t.profit, `Profit to share · full profit from revenue (${t.margin}% margin)`),
+      share(fullA + t.loans, `${P.a} · ${P.aShare}% of profit ${num2(fullA)} + personal loans repaid ${num2(t.loans)}`),
+      share(fullB - t.loans, `${P.b} · ${P.bShare}% of profit ${num2(fullB)} − personal loans ${num2(t.loans)}`),
       k('red', t.loans, `Personal loans taken by ${P.b}`),
       k('red', f.lpoMissing?.net || 0, `Accepted without LPO · ${f.lpoMissing?.count || 0} job(s), excl. VAT`))));
 }
