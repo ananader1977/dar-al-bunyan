@@ -325,7 +325,7 @@ function collectedKpi(c = { count: 0, net: 0, total: 0 }) {
 }
 /** The same statistics on the dashboard, the Expenses page and the Financial report, in two groups. */
 export function shareKpis(f, { extra = [], collectedCard = false } = {}) {
-  const t = f.totals, P = f.partners;
+  const t = f.totals, P = f.partners, u = t.uncollected;
   const fullA = round2(t.profit * P.aShare / 100), fullB = round2(t.profit - fullA);
   // the profit-share cards stay green and never go below zero: until collections cover the costs there is nothing to share (the real figure is in the tooltip)
   const share = (val, label) => h('div', { class: 'kpi green', title: val < 0 ? `Collections have not covered the costs yet: ${money(val)}` : '' }, h('b', {}, money(Math.max(0, val))), h('span', {}, label));
@@ -343,7 +343,10 @@ export function shareKpis(f, { extra = [], collectedCard = false } = {}) {
       share(fullA, `${P.a} · ${P.aShare}% of profit`),
       share(fullB, `${P.b} · ${P.bShare}% of profit`),
       k('red', t.loans, `Personal loans taken by ${P.b}`),
-      k('red', f.lpoMissing?.net || 0, `Accepted without LPO · ${f.lpoMissing?.count || 0} job(s), excl. VAT`))));
+      k('red', f.lpoMissing?.net || 0, `Accepted without LPO · ${f.lpoMissing?.count || 0} job(s), excl. VAT`),
+      ...(u ? [
+        h('div', { class: 'kpi', title: `Uncollected revenue ${money(u.revenue)}: profit ${money(u.profit)} (${P.aShare}% = ${money(u.a)}) + costs ${P.a} paid ${money(u.costsA)} + loans ${money(u.loans)}` }, h('b', {}, money(u.dueA)), h('span', {}, `To come to ${P.a} from uncollected invoices (revenue ${money(u.revenue)} · ${P.aShare}% of profit + costs he paid + ${money(u.loans)} personal loan repaid by ${P.b})`)),
+        h('div', { class: 'kpi', title: `Uncollected revenue ${money(u.revenue)}: profit ${money(u.profit)} (${P.bShare}% = ${money(u.b)}) + costs ${P.b} paid ${money(u.costsB)} - loans ${money(u.loans)}` }, h('b', {}, money(u.dueB)), h('span', {}, `To come to ${P.b} from uncollected invoices (revenue ${money(u.revenue)} · ${P.bShare}% of profit + costs he paid − ${money(u.loans)} personal loan to ${P.a})`))] : []))));
 }
 
 /** Profit − partner A − partner B = 0, and who receives what (only jobs the customer has paid). */
@@ -366,14 +369,20 @@ function splitCheck(f) {
       row(`${P.b}: ${P.bShare}% of profit`, t.bGross), row(`${P.b}: minus personal loans he took`, -t.loans),
       row(`Total to ${P.b}`, t.dueB, 'strong total'),
       row(`Total paid out${round2(t.dueA + t.dueB) === round2(t.revenuePaid) ? ' (= revenue received ✓)' : ''}`, round2(t.dueA + t.dueB), 'strong total'))),
+    h('h2', {}, 'Full profit and what is still to come'), h('table', {}, h('tbody', {},
+      row('Profit earned (all accepted jobs)', t.profit, 'strong'),
+      row(`${P.a} ${P.aShare}%`, round2(t.profit * P.aShare / 100)), row(`${P.b} ${P.bShare}%`, round2(t.profit - round2(t.profit * P.aShare / 100))),
+      row('Uncollected revenue (excl. VAT)', t.uncollected.revenue),
+      row(`To come to ${P.a} (${P.aShare}% of uncollected profit + costs he paid + personal loan repaid)`, t.uncollected.dueA, 'strong'),
+      row(`To come to ${P.b} (${P.bShare}% of uncollected profit + costs he paid − personal loan)`, t.uncollected.dueB, 'strong'))),
     h('p', { class: 'small muted' }, 'What has already been transferred is on the Partners page.'));
 }
 function dealCard(f) {
   const t = f.totals, P = f.partners;
   return h('div', { class: 'card' }, h('h2', {}, 'How it is calculated'), h('ul', { class: 'small deal' },
     h('li', {}, `All costs (material and other expenses) come off the revenue first and are paid back to ${P.a}.`),
-    h('li', {}, `The profit left is split ${P.aShare}/${P.bShare}, once the customer has paid the job.`),
-    h('li', {}, `Personal loans are not company costs: they come off ${P.b}'s share and are paid back to ${P.a}.`),
+    h('li', {}, `The profit left is split ${P.aShare}/${P.bShare}. The sharing check shows what is due on the invoices already collected and what is still to come from the uncollected ones.`),
+    h('li', {}, `Personal loans are not company costs or profit: they come off ${P.b}'s payout and are paid back to ${P.a} (added to the amount to come to ${P.a}).`),
     h('li', {}, `Declined jobs earn nothing; their costs${t.declinedCost ? ` (${num2(t.declinedCost)} in this period)` : ''} are carried by ${P.a} alone.`),
     t.pending.n ? h('li', {}, h('b', {}, `${t.pending.n} expense(s) of ${num2(t.pending.s)} wait for approval and are not counted yet.`)) : null));
 }

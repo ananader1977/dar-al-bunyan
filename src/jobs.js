@@ -57,8 +57,8 @@ export function createJobs(ctx) {
     const issued = db.prepare("SELECT i.*, c.name client_name FROM invoices i JOIN clients c ON c.id=i.client_id WHERE i.status='issued' ORDER BY i.due_date").all();
     const overdue = issued.filter((i) => i.due_date && i.due_date < today);
     const unpaid = issued.filter((i) => !(i.due_date && i.due_date < today));
-    const p = svc.partners();
-    return { today, pendingQuotes, pendingExpenses, awaiting, unbilled, overdue, unpaid, balances: p.owed,
+    const u = svc.finance({}).totals.uncollected; // what the partners will get once the uncollected invoices are paid
+    return { today, pendingQuotes, pendingExpenses, awaiting, unbilled, overdue, unpaid, balances: { a: u.dueA, b: u.dueB },
       empty: !(pendingQuotes.length || pendingExpenses.length || awaiting.length || unbilled.length || overdue.length || unpaid.length) };
   }
   async function sendWeekly(user = null) {

@@ -113,7 +113,7 @@ export function createNotifier(ctx) {
         ${list('Overdue invoices', d.overdue, (x) => `<b>${escHtml(x.number)}</b> ${escHtml(x.client_name)} - AED ${money(x.total)} - due ${fmtDay(x.due_date)}`)}
         ${list('Invoices not paid yet (not overdue)', d.unpaid, (x) => `<b>${escHtml(x.number)}</b> ${escHtml(x.client_name)} - AED ${money(x.total)} - due ${fmtDay(x.due_date)}`)}
         ${d.empty ? '<p><b>Nothing is waiting. Well done.</b></p>' : ''}
-        <h3 style="color:#1f2a4d;margin:18px 0 6px">Partners</h3>${table([row(`Still owed to ${escHtml(s.partner_a)}`, `AED ${money(d.balances.a)}`), row(`Still owed to ${escHtml(s.partner_b)}`, `AED ${money(d.balances.b)}`)])}
+        <h3 style="color:#1f2a4d;margin:18px 0 6px">Partners</h3>${table([row(`To come to ${escHtml(s.partner_a)} from uncollected invoices`, `AED ${money(d.balances.a)}`), row(`To come to ${escHtml(s.partner_b)} from uncollected invoices`, `AED ${money(d.balances.b)}`)])}
         ${button(`${config.baseUrl}/app/`, 'Open the app', '#1f2a4d')}`);
       const text = `Weekly reminder\nQuotations waiting for approval: ${d.pendingQuotes.length}\nExpenses waiting for approval: ${d.pendingExpenses.length}\nSent, no answer yet: ${d.awaiting.length}\nAccepted jobs not invoiced: ${d.unbilled.length}\nOverdue invoices: ${d.overdue.length}\nUnpaid invoices: ${d.unpaid.length}\n${config.baseUrl}/app/`;
       return email({ to, subject: `Weekly reminder - ${s.company_name}`, text, html, ref: 'weekly' });

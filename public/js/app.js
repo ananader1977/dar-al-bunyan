@@ -259,9 +259,6 @@ const VIEWS = {
       kids.push(h('div', { class: 'card' }, h('div', { class: 'actions' }, h('h2', {}, `${d.year} so far`), h('a', { class: 'btn link', href: '#finance' }, 'Full financial report'), h('a', { class: 'btn link', href: '#partners' }, 'Partners')),
         shareKpis(d.finance, { collectedCard: true, extra: [h('div', { class: `kpi${d.finance.totals.pendingPayment ? ' red' : ''}`, title: 'Revenue of accepted quotations minus the jobs whose invoice is marked paid' }, h('b', {}, money(d.finance.totals.pendingPayment)), h('span', {}, `Pending payment · ${d.finance.totals.jobsPendingPayment} job(s), excl. VAT`))] }),
         h('div', { class: 'kpis' },
-          (() => { const u = d.finance.totals.uncollected; return u ? [
-            h('div', { class: 'kpi', title: `Uncollected revenue ${money(u.revenue)}: profit ${money(u.profit)} (${p.aShare}% = ${money(u.a)}) + costs ${p.a} paid ${money(u.costsA)}` }, h('b', {}, money(u.dueA)), h('span', {}, `To come to ${p.a} from uncollected invoices (revenue ${money(u.revenue)} · ${p.aShare}% of profit + costs he paid + ${money(u.loans)} personal loan repaid by ${p.b})`)),
-            h('div', { class: 'kpi', title: `Uncollected revenue ${money(u.revenue)}: profit ${money(u.profit)} (${p.bShare}% = ${money(u.b)}) + costs ${p.b} paid ${money(u.costsB)}` }, h('b', {}, money(u.dueB)), h('span', {}, `To come to ${p.b} from uncollected invoices (revenue ${money(u.revenue)} · ${p.bShare}% of profit + costs he paid − ${money(u.loans)} personal loan to ${p.a})`))] : null; })(),
           d.pendingExpenses ? h('div', { class: 'kpi red' }, h('b', {}, d.pendingExpenses), h('span', {}, 'Expenses waiting for approval')) : null)));
     }
     kids.push(dashboardCharts(d));
