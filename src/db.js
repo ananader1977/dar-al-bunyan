@@ -528,6 +528,17 @@ function fixInvoice119Paid(db) {
   db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(KEY, 'done');
 }
 
+/** One-off (2 Dec 2026): DABTS/103/26 is a genuinely unpaid invoice, so its job DABTS/4 must not carry a paid date. */
+function fixUnpaid103(db) {
+  const KEY = 'fix_unpaid_103_2026_12_02';
+  if (db.prepare('SELECT 1 FROM settings WHERE key=?').get(KEY)) return;
+  const inv = db.prepare("SELECT id,quotation_id,status FROM invoices WHERE number='DABTS/103/26'").get();
+  if (!inv) return;
+  if (inv.status === 'issued' && inv.quotation_id && db.prepare('UPDATE quotations SET paid_at=NULL WHERE id=? AND paid_at IS NOT NULL').run(inv.quotation_id).changes)
+    db.prepare('INSERT INTO activity(ts,user_id,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?)').run(Date.now(), null, 'job marked unpaid', 'invoice', inv.id, 'DABTS/103/26 is unpaid: job paid date removed');
+  db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run(KEY, 'done');
+}
+
 /** An invoice (and its credit note) always belongs to the same customer as its quotation: after the customer of a quotation
  *  is corrected, invoices already issued follow. Returns the number of invoices changed. */
 export function syncInvoiceClients(db, user = null) {
@@ -559,6 +570,7 @@ function migrate(db) {
   fixChequePayments2(db);
   fixInvoice119(db);
   fixInvoice119Paid(db);
+  fixUnpaid103(db);
   syncInvoiceClients(db);
   addCol(db, 'partner_loans', 'settled_on', "TEXT NOT NULL DEFAULT ''"); // '' = still open
   addCol(db, 'partner_loans', 'settled_by', 'INTEGER');

@@ -748,8 +748,13 @@ export function createService(ctx) {
     const pays = db.prepare('SELECT p.*, u.name created_by_name FROM partner_payments p LEFT JOIN users u ON u.id=p.created_by ORDER BY p.paid_on DESC, p.id DESC').all();
     const loans = db.prepare('SELECT l.*, u.name created_by_name FROM partner_loans l LEFT JOIN users u ON u.id=l.created_by ORDER BY l.taken_on DESC, l.id DESC').all();
     const paidTo = (k) => round2(pays.filter((p) => p.partner === k).reduce((a, p) => a + p.amount, 0));
-    const A_ = { share: t.a, costsBack: t.costsBack, loansBack: t.loans, entitled: t.dueA, paid: paidTo('a') };
-    const B_ = { share: t.bGross, loans: t.loans, entitled: t.dueB, paid: paidTo('b') };
+    // full-profit basis (same as the dashboard): each partner's share of ALL the profit earned + the costs he paid (Pending/Company = Mohamed) +/- personal loans, less what was paid to him
+    const profA = round2(t.profit * f.partners.aShare / 100), u = t.uncollected;
+    const A_ = { share: profA, costsBack: round2(t.costsBy.a + t.costsBy.other), loansBack: t.loans };
+    const B_ = { share: round2(t.profit - profA), costs: t.costsBy.b, loans: t.loans };
+    A_.entitled = round2(A_.share + A_.costsBack + A_.loansBack); B_.entitled = round2(B_.share + B_.costs - B_.loans);
+    A_.paid = paidTo('a'); B_.paid = paidTo('b');
+    A_.toCome = round2(u.dueA - t.loans); B_.toCome = round2(u.dueB + t.loans); // part of the total that waits for uncollected invoices
     A_.balance = round2(A_.entitled - A_.paid); B_.balance = round2(B_.entitled - B_.paid);
     const owed = { a: A_.balance, b: B_.balance };
     const open = round2(loans.filter((l) => !l.settled_on).reduce((a, l) => a + l.amount, 0)), settled = round2(loans.filter((l) => l.settled_on).reduce((a, l) => a + l.amount, 0));

@@ -165,11 +165,11 @@ export const adminViews = {
     const d = await A('GET', '/partners');
     const P = d.partners;
     const line = (k, v, cls = '') => h('div', { class: `r ${cls}` }, h('span', {}, k), h('b', { class: v < 0 ? 'negtxt' : '' }, money(v)));
-    const card = (name, x, rows) => h('div', { class: 'card summary' }, h('h2', {}, name), ...rows, line('Total earned so far', x.entitled, 'total'), line('Already paid out', -x.paid), line('Still owed now', x.balance, 'total'));
+    const card = (name, x, rows, toCome) => h('div', { class: 'card summary' }, h('h2', {}, name), ...rows, line('Total entitlement', x.entitled, 'total'), line('Already paid out', -x.paid), line('Still owed', x.balance, 'total'), line('of the total, still to come from uncollected invoices', toCome));
     fill(el,
       h('div', { class: 'split' },
-        card(P.a, d.a, [line(`${P.aShare}% of profit (paid jobs)`, d.a.share), line('Costs to pay back', d.a.costsBack), line(`Open personal loans of ${P.b} to pay back`, d.a.loansBack)]),
-        card(P.b, d.b, [line(`${P.bShare}% of profit (paid jobs)`, d.b.share), line('Minus open personal loans', -d.b.loans)])),
+        card(P.a, d.a, [line(`${P.aShare}% of profit`, d.a.share), line('Costs paid, to pay back', d.a.costsBack), line(`Open personal loans of ${P.b} to pay back`, d.a.loansBack)], d.a.toCome),
+        card(P.b, d.b, [line(`${P.bShare}% of profit`, d.b.share), line('Costs paid, to pay back', d.b.costs), line('Minus open personal loans', -d.b.loans)], d.b.toCome)),
       h('div', { class: 'alert info' }, d.waiting.jobs ? `Waiting for customer payment: ${d.waiting.jobs} job(s), revenue ${money(d.waiting.revenue)}. When paid, ${P.a} gets back their costs (${money(d.waiting.jobCost)}) and the profit (${money(d.waiting.profit)}) is shared.` : 'All accepted jobs are paid by the customers.',
         d.declinedCost ? ` Costs on declined jobs (${money(d.declinedCost)}) are carried by ${P.a} and are not paid back.` : ''),
       h('div', { class: 'split' },

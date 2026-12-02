@@ -142,8 +142,6 @@ test('Excel import and financial report follow the Dar Al Bunyan rules (declined
     assert.equal(f.totals.profit, 1800);
     // only jobs whose invoice is paid count (revenue 1000, its job cost 400); collected profit = 1000 - 400 job costs - 100 overheads allocated by revenue (300/3000 x 1000) = 500, split 60/40
     assert.equal(f.totals.costsBy.a + f.totals.costsBy.b + f.totals.costsBy.other, f.totals.cost, 'costs split by who paid them');
-    const own = (await t.call('admin', 'GET', '/api/app/partners')).body.owed;
-    assert.equal(own.a + own.b, f.totals.revenuePaid, 'owed (before payments) = the revenue collected, shared out as costs back + profit');
     assert.equal(f.totals.revenuePaid, 1000);
     assert.equal(f.totals.overheadAlloc, 100);
     assert.equal(f.totals.payable, 500);
@@ -181,9 +179,9 @@ test('Excel import and financial report follow the Dar Al Bunyan rules (declined
     // partner ledger: payments reduce what is still owed
     await t.call('admin', 'POST', '/api/app/partners/payments', { partner: 'a', amount: 1000, paid_on: '2026-10-21' });
     const pl = (await t.call('admin', 'GET', '/api/app/partners')).body;
-    assert.equal(pl.a.entitled, 300 + 500 + 500); assert.equal(pl.a.paid, 1000); assert.equal(pl.a.balance, 300);
-    assert.equal(pl.b.balance, -300);
-    assert.deepEqual(pl.owed, { a: 300, b: -300 });
+    assert.equal(pl.a.entitled, 1080 + 700 + 500); assert.equal(pl.a.paid, 1000); assert.equal(pl.a.balance, 1280);
+    assert.equal(pl.b.entitled, 720 + 500 - 500); assert.equal(pl.b.balance, 720);
+    assert.equal(pl.a.entitled + pl.b.entitled, 3000, 'ledger = all revenue');
     const clients = t.ctx.db.prepare('SELECT name FROM clients ORDER BY name').all().map((c) => c.name);
     assert.deepEqual(clients, ['Meydan', 'RTA', 'Seddiqi']);
     assert.equal(t.ctx.settings().next_quote_no, '15');
