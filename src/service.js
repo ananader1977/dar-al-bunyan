@@ -728,7 +728,7 @@ export function createService(ctx) {
         uncollected: (() => { // what the partners will get once the uncollected invoices are paid: profit of the rest (60/40) + the costs not yet paid back, per "Paid by"
           const prof = round2(profit - profitCollected), pA = shareA(prof);
           const cA = round2(costsBy.a + costsBy.other - reimb.a), cB = round2(costsBy.b - reimb.b);
-          return { revenue: round2(revenue - revenuePaid), profit: prof, a: pA, b: round2(prof - pA), costsA: cA, costsB: cB, dueA: round2(pA + cA), dueB: round2(prof - pA + cB) };
+          return { revenue: round2(revenue - revenuePaid), profit: prof, a: pA, b: round2(prof - pA), costsA: cA, costsB: cB, loans, dueA: round2(pA + cA + loans), dueB: round2(prof - pA + cB - loans) }; // Ramdas's open personal loans are paid back to Mohamed out of what Ramdas is due
         })(),
         costsBy, reimb, overheadRate: round2(overheadRate * 100), overheadAlloc, profitCollected, reservePct, reserve, loans, a, bGross, b, costsBack, payBackA: round2(costsBack + loans), loansBack: loans, dueA: round2(a + costsBack + loans), dueB: round2(b + reimb.b),
         declinedCost: sum(declined), pending: db.prepare("SELECT COUNT(*) n, COALESCE(SUM(total),0) s FROM expenses WHERE status<>'approved'").get(),

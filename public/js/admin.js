@@ -340,8 +340,8 @@ export function shareKpis(f, { extra = [], collectedCard = false } = {}) {
       ...extra)),
     h('div', { class: 'kgroup' }, h('h3', {}, 'Partners (jobs the customer has paid)'), h('div', { class: 'kpis' },
       share(t.profit, `Profit to share · full profit from revenue (${t.margin}% margin)`),
-      share(fullA + t.loans, `${P.a} · ${P.aShare}% of profit ${num2(fullA)} + personal loans repaid ${num2(t.loans)}`),
-      share(fullB - t.loans, `${P.b} · ${P.bShare}% of profit ${num2(fullB)} − personal loans ${num2(t.loans)}`),
+      share(fullA, `${P.a} · ${P.aShare}% of profit`),
+      share(fullB, `${P.b} · ${P.bShare}% of profit`),
       k('red', t.loans, `Personal loans taken by ${P.b}`),
       k('red', f.lpoMissing?.net || 0, `Accepted without LPO · ${f.lpoMissing?.count || 0} job(s), excl. VAT`))));
 }
