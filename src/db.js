@@ -550,7 +550,14 @@ export function syncInvoiceClients(db, user = null) {
     db.prepare('UPDATE credit_notes SET client_id=? WHERE invoice_id=?').run(r.new_id, r.id);
     log.run(Date.now(), user?.id || null, 'invoice customer corrected', 'invoice', r.id, `${r.number}: ${name.get(r.old)?.name || r.old} -> ${name.get(r.new_id)?.name || r.new_id} (customer of its quotation)`);
   }
-  return bad.length;
+  // an admin correction to the quotation's LPO after the invoice was issued must follow through,
+  // otherwise the invoice (and the statement of account, which reads invoices.lpo) keeps the stale value
+  const lpoBad = db.prepare(`SELECT i.id,i.number,q.lpo new_lpo FROM invoices i JOIN quotations q ON q.id=i.quotation_id WHERE i.lpo<>q.lpo`).all();
+  for (const r of lpoBad) {
+    db.prepare('UPDATE invoices SET lpo=? WHERE id=?').run(r.new_lpo, r.id);
+    log.run(Date.now(), user?.id || null, 'invoice LPO corrected', 'invoice', r.id, `${r.number}: LPO updated to match its quotation (${r.new_lpo})`);
+  }
+  return bad.length + lpoBad.length;
 }
 
 function migrate(db) {
