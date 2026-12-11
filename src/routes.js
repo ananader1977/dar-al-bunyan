@@ -193,17 +193,17 @@ export function registerRoutes(app, ctx) {
   app.get('/api/app/statement/xlsx', U, (req, res) => {
     const q = req.query;
     const d = svc.statementData({ clientId: Number(q.client_id), ids: String(q.ids || '').split(',').filter(Boolean), from: q.from, to: q.to, date: q.date, terms: q.terms, includeNoLpo: q.no_lpo === '1' });
-    const total = { date: '', number: '', lpo: 'Total', net: d.total, gross: d.totalGross, due: '', age: '', cum: d.total, isTotal: true };
+    const total = { date: '', number: '', lpo: 'Total', net: d.totalNet, gross: d.totalGross, due: '', age: '', cum: d.total, isTotal: true };
     sendXlsx(res, `SOA-${d.client.name.replace(/[^\w-]+/g, '_').slice(0, 40)}`, [
       { name: 'Statement', columns: [
         { header: 'Date', value: (r) => r.date, type: 'date', width: 12 }, { header: 'Inv. No.', key: 'number', width: 16 }, { header: 'LPO No.', key: 'lpo', width: 14 },
-        { header: 'Invoice Amount (excl. VAT)', value: (r) => r.net, type: 'money', width: 24 }, { header: 'Invoice Amount (incl. VAT)', value: (r) => r.gross, type: 'money', width: 24 }, { header: 'Balance Amount', value: (r) => (r.isTotal ? '' : r.net), type: 'money', width: 16 },
-        { header: 'Cumulative Balance', value: (r) => r.cum, type: 'money', width: 18 }, { header: 'Due Date', value: (r) => r.due, type: 'date', width: 12 }, { header: 'Due by Days', value: (r) => r.age, type: 'number', width: 12 }],
+        { header: 'Invoice Amount (excl. VAT)', value: (r) => r.net, type: 'money', width: 24 }, { header: 'Invoice Amount (incl. VAT)', value: (r) => r.gross, type: 'money', width: 24 }, { header: 'Balance Amount (incl. VAT)', value: (r) => (r.isTotal ? '' : r.gross), type: 'money', width: 24 },
+        { header: 'Cumulative Balance (incl. VAT)', value: (r) => r.cum, type: 'money', width: 18 }, { header: 'Due Date', value: (r) => r.due, type: 'date', width: 12 }, { header: 'Due by Days', value: (r) => r.age, type: 'number', width: 12 }],
         rows: [...d.rows, total] },
       { name: 'Summary', columns: [{ header: 'Item', key: 'k', width: 30 }, { header: 'Value', key: 'v', width: 52, type: 'text' }], rows: [
         { k: 'Customer', v: d.client.name }, { k: 'Office address', v: d.client.address }, { k: 'Contact person', v: d.client.contact }, { k: 'Email', v: d.client.email }, { k: 'Tel.', v: d.client.phone },
-        { k: 'Statement date', v: d.asOf }, { k: 'Period', v: `${d.from || d.rows[0].date} to ${d.to}` }, { k: 'Payment terms', v: d.terms }, { k: 'Amounts', v: 'AED, excluding VAT (the Invoice Amount incl. VAT column includes it)' },
-        { k: 'Total balance', v: d.total.toFixed(2) }, { k: 'Total invoiced incl. VAT', v: d.totalGross.toFixed(2) }, { k: 'Up to 30 days', v: d.buckets[0].toFixed(2) }, { k: '31 to 60 days', v: d.buckets[1].toFixed(2) }, { k: '61 to 90 days', v: d.buckets[2].toFixed(2) }, { k: 'Over 90 days', v: d.buckets[3].toFixed(2) }] },
+        { k: 'Statement date', v: d.asOf }, { k: 'Period', v: `${d.from || d.rows[0].date} to ${d.to}` }, { k: 'Payment terms', v: d.terms }, { k: 'Amounts', v: 'AED; balances, cumulative balance and ageing include VAT' },
+        { k: 'Total balance (incl. VAT)', v: d.total.toFixed(2) }, { k: 'Up to 30 days', v: d.buckets[0].toFixed(2) }, { k: '31 to 60 days', v: d.buckets[1].toFixed(2) }, { k: '61 to 90 days', v: d.buckets[2].toFixed(2) }, { k: 'Over 90 days', v: d.buckets[3].toFixed(2) }] },
     ]);
   });
   app.post('/api/app/quotations/:id/invoice', U, async (req, res) => res.json(svc.invoiceDetail(svc.createInvoice(req.user, id(req), await req.json()))));

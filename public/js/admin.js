@@ -516,7 +516,7 @@ async function soaDialog() {
     window.open(`/api/app/statement/${kind}?client_id=${client.value}&ids=${ids.join(',')}&from=${from.value}&to=${to.value}&date=${to.value}&terms=${encodeURIComponent(terms.value)}&no_lpo=${noLpo.checked ? 1 : 0}&client_name=${encodeURIComponent(c ? c.name : '')}&_=${Date.now()}`, '_blank', 'noopener');
   };
   modal(h('h2', {}, 'Statement of account'),
-    h('p', { class: 'small muted' }, 'Only unpaid invoices are listed; paid, cancelled and credited invoices never appear. Balances are shown without VAT, with an extra column for the invoice amount including VAT. Untick an invoice to leave it out.'),
+    h('p', { class: 'small muted' }, 'Only unpaid invoices are listed; paid, cancelled and credited invoices never appear. The statement shows each invoice excluding and including VAT; balances include VAT. Untick an invoice to leave it out.'),
     field('Customer', client), h('div', { class: 'grid2' }, field('From invoice date', from), field('To / statement date', to)), field('Payment terms', terms),
     h('label', { class: 'small' }, noLpo, ' Include invoices that have no LPO number (left out by default)'), listBox, sumBox,
     h('p', { class: 'actions' }, h('button', { class: 'btn red', onclick: () => openSoa('pdf') }, 'Open statement PDF'), h('button', { class: 'btn alt', onclick: () => openSoa('xlsx') }, 'Download Excel'), h('button', { class: 'btn alt', onclick: closeModal }, 'Close')));

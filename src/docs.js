@@ -446,7 +446,7 @@ const num2f = (n) => Number(n).toLocaleString('en-US', { minimumFractionDigits: 
 /**
  * Statement of account (same layout as the customer's old one): header, title with the period, customer block,
  * invoice table with balance and running balance (amounts WITHOUT VAT), ageing analysis, bank details, stamp and footer bar.
- * st: { client, from, to, asOf, terms, rows: [{ date, number, lpo, net, gross, due, age, overdue, cum }], total, totalGross, buckets: [n,n,n,n] }
+ * st: { client, from, to, asOf, terms, rows: [{ date, number, lpo, net, gross, due, age, overdue, cum }], total (VAT incl.), totalGross, totalNet, buckets (VAT incl.): [n,n,n,n] }
  */
 export function statementPdf(st, s) {
   const pdf = new Pdf({ title: `Statement of account ${st.client.name}`, author: s.company_name });
@@ -519,18 +519,18 @@ export function statementPdf(st, s) {
     if (y + rh > PAGE_H - 70) { pdf.newPage(); header(); y = 118; tableHead(); }
     grid(y, rh);
     cell(0, dayShort(r.date)); cell(1, r.number); cell(2, r.lpo || '-');
-    cell(3, num2f(r.net), { align: 'right' }); cell(4, num2f(r.gross), { align: 'right' }); cell(5, num2f(r.net), { align: 'right' }); cell(6, num2f(r.cum), { align: 'right' });
+    cell(3, num2f(r.net), { align: 'right' }); cell(4, num2f(r.gross), { align: 'right' }); cell(5, num2f(r.gross), { align: 'right' }); cell(6, num2f(r.cum), { align: 'right' });
     cell(7, dayShort(r.due)); cell(8, String(r.age), { fill: pastTerms(r) ? '#d00000' : K });
     y += rh;
   });
   if (y + rh + 250 > PAGE_H - 60) { pdf.newPage(); header(); y = 118; }
   grid(y, rh);
   pdf.text('Total', xs[3] - 6, y + 12.5, { size: 9.5, bold: true, fill: K, align: 'right' });
-  pdf.text(num2f(st.total), xs[4] - 6, y + 12.5, { size: 9.5, bold: true, fill: K, align: 'right' });
+  pdf.text(num2f(st.totalNet), xs[4] - 6, y + 12.5, { size: 9.5, bold: true, fill: K, align: 'right' });
   pdf.text(num2f(st.totalGross), xs[5] - 6, y + 12.5, { size: 9.5, bold: true, fill: K, align: 'right' });
-  pdf.text(num2f(st.total), xs[6] - 6, y + 12.5, { size: 9.5, bold: true, fill: K, align: 'right' });
+  pdf.text(num2f(st.totalGross), xs[6] - 6, y + 12.5, { size: 9.5, bold: true, fill: K, align: 'right' });
   y += rh + 8;
-  pdf.text('All amounts are in AED; balances exclude VAT. Due by days = days since the invoice date, counted to the statement date.', L, y, { size: 7.5, fill: MUTED });
+  pdf.text('All amounts are in AED. Balance, cumulative balance and ageing include VAT. Due by days = days since the invoice date, counted to the statement date.', L, y, { size: 7.5, fill: MUTED });
   y += 20;
 
   // ageing

@@ -454,19 +454,18 @@ export function createService(ctx) {
     // only this customer's unpaid invoices, whatever the caller sent
     const chosen = unpaidInvoices(client.id).filter((i) => want.has(i.id) && (includeNoLpo || hasLpo(i.lpo)));
     if (!chosen.length) bad('Tick at least one unpaid invoice with an LPO number (or include the invoices without an LPO).');
-    let cum = 0, totalGross = 0;
+    let cum = 0;
     const buckets = [0, 0, 0, 0];
     const rows = chosen.map((i) => {
       const net = Math.round(i.net * 100) / 100;
-      cum = Math.round((cum + net) * 100) / 100;
       const gross = Math.round(i.total * 100) / 100;
-      totalGross = Math.round((totalGross + gross) * 100) / 100;
+      cum = Math.round((cum + gross) * 100) / 100;
       const age = Math.max(0, Math.round(dayNo(asOf) - dayNo(i.issue_date)));
       const b = age <= 30 ? 0 : age <= 60 ? 1 : age <= 90 ? 2 : 3;
-      buckets[b] = Math.round((buckets[b] + net) * 100) / 100;
+      buckets[b] = Math.round((buckets[b] + gross) * 100) / 100;
       return { date: i.issue_date, number: i.number, lpo: i.lpo, net, gross, due: i.due_date, age, overdue: !!i.due_date && i.due_date < asOf, cum };
     });
-    return { client, rows, total: cum, totalGross, buckets, from: isoDate(from, ''), to: isoDate(to, asOf), asOf, terms: clampStr(terms, 40) };
+    return { client, rows, total: cum, totalGross: cum, totalNet: Math.round(rows.reduce((a, r) => a + r.net, 0) * 100) / 100, buckets, from: isoDate(from, ''), to: isoDate(to, asOf), asOf, terms: clampStr(terms, 40) };
   }
   const statementPdfBuffer = (o) => statementPdf(statementData(o), S());
   function invoicePdfBuffer(id) {

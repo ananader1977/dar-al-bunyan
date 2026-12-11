@@ -172,8 +172,10 @@ test('statement of account: only unpaid invoices, amounts excluding VAT, correct
       assert.ok(txt.includes(a.number) && txt.includes(b.number) && !txt.includes(c.number), 'paid invoice left out');
       assert.ok(txt.includes('STATEMENT OF ACCOUNT') && txt.includes('AGEING'));
       const sum = Math.round((a.net + b.net) * 100) / 100;
-      assert.ok(txt.includes(sum.toLocaleString('en-US', { minimumFractionDigits: 2 })), 'total is the sum of the net amounts');
+      assert.ok(txt.includes(sum.toLocaleString('en-US', { minimumFractionDigits: 2 })), 'total of the net amounts is shown');
       assert.ok(txt.includes(net(a)), 'net amount (without VAT) is shown');
+      const gsum = Math.round((a.total + b.total) * 100) / 100;
+      assert.ok(txt.includes(gsum.toLocaleString('en-US', { minimumFractionDigits: 2 })), 'balance total includes VAT');
     } catch (e) { if (e.code !== 'ENOENT') throw e; }
     assert.throws(() => t.ctx.service.statementPdfBuffer({ clientId: cl[0].id, ids: [c.id] }), /Tick at least one/);
   } finally { await t.close(); }
