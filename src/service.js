@@ -444,7 +444,8 @@ export function createService(ctx) {
       LEFT JOIN credit_notes cn ON cn.invoice_id=i.id WHERE i.status='issued' AND cn.id IS NULL GROUP BY c.id ORDER BY c.name`).all();
   }
   const dayNo = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000 : NaN; };
-  const hasLpo = (v) => !!String(v || '').trim() && !/^(-|n\/a|pending)$/i.test(String(v).trim());
+  // a missing LPO is stored as "LPO Pending" (see saveQuote), so anything containing "pending" counts as no LPO
+  const hasLpo = (v) => !!String(v || '').trim() && !/^(-|n\/a)$|pending/i.test(String(v).trim());
   function statementData({ clientId, ids, from, to, date, terms, includeNoLpo }) {
     const client = db.prepare('SELECT * FROM clients WHERE id=?').get(clientId);
     if (!client) bad('Choose a customer.');
@@ -453,17 +454,19 @@ export function createService(ctx) {
     // only this customer's unpaid invoices, whatever the caller sent
     const chosen = unpaidInvoices(client.id).filter((i) => want.has(i.id) && (includeNoLpo || hasLpo(i.lpo)));
     if (!chosen.length) bad('Tick at least one unpaid invoice with an LPO number (or include the invoices without an LPO).');
-    let cum = 0;
+    let cum = 0, totalGross = 0;
     const buckets = [0, 0, 0, 0];
     const rows = chosen.map((i) => {
       const net = Math.round(i.net * 100) / 100;
       cum = Math.round((cum + net) * 100) / 100;
+      const gross = Math.round(i.total * 100) / 100;
+      totalGross = Math.round((totalGross + gross) * 100) / 100;
       const age = Math.max(0, Math.round(dayNo(asOf) - dayNo(i.issue_date)));
       const b = age <= 30 ? 0 : age <= 60 ? 1 : age <= 90 ? 2 : 3;
       buckets[b] = Math.round((buckets[b] + net) * 100) / 100;
-      return { date: i.issue_date, number: i.number, lpo: i.lpo, net, due: i.due_date, age, overdue: !!i.due_date && i.due_date < asOf, cum };
+      return { date: i.issue_date, number: i.number, lpo: i.lpo, net, gross, due: i.due_date, age, overdue: !!i.due_date && i.due_date < asOf, cum };
     });
-    return { client, rows, total: cum, buckets, from: isoDate(from, ''), to: isoDate(to, asOf), asOf, terms: clampStr(terms, 40) };
+    return { client, rows, total: cum, totalGross, buckets, from: isoDate(from, ''), to: isoDate(to, asOf), asOf, terms: clampStr(terms, 40) };
   }
   const statementPdfBuffer = (o) => statementPdf(statementData(o), S());
   function invoicePdfBuffer(id) {

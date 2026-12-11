@@ -250,11 +250,20 @@ test('statement of account leaves out invoices without an LPO unless asked', asy
       return i;
     };
     const withLpo = await mk('202601'), without = await mk(''), pending = await mk('pending');
+    // invoice made with no LPO typed: it copies the quotation's "LPO Pending" marker
+    const q2 = (await t.call('admin', 'POST', '/api/app/quotations', t.quote({ lpo: '' }))).body.quotation;
+    for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q2.id}/${to}`);
+    const lpoPending = (await t.call('admin', 'POST', `/api/app/quotations/${q2.id}/invoice`, {})).body.invoice;
+    assert.match(lpoPending.lpo, /pending/i);
     const svc = t.ctx.service;
-    const ids = [withLpo.id, without.id, pending.id];
+    const ids = [withLpo.id, without.id, pending.id, lpoPending.id];
     const base = { clientId: withLpo.client_id, ids, date: '2026-12-31' };
     assert.equal(svc.statementData(base).rows.length, 1, 'default: only the invoice with an LPO');
-    assert.equal(svc.statementData({ ...base, includeNoLpo: true }).rows.length, 3);
+    assert.equal(svc.statementData({ ...base, includeNoLpo: true }).rows.length, 4);
+    const sd = svc.statementData(base);
+    assert.equal(sd.rows[0].gross, Math.round(withLpo.total * 100) / 100, 'invoice amount including VAT');
+    assert.equal(sd.totalGross, sd.rows[0].gross);
+    assert.throws(() => svc.statementData({ ...base, ids: [lpoPending.id] }), /LPO/);
     assert.throws(() => svc.statementData({ ...base, ids: [without.id] }), /LPO/);
   } finally { await t.close(); }
 });

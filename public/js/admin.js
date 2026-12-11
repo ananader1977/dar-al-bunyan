@@ -489,10 +489,10 @@ async function soaDialog() {
   const listBox = h('div', {}), sumBox = h('div', { class: 'small soasum' });
   let rows = [];
   const boxes = new Map();
-  const total = () => rows.filter((r) => boxes.get(r.id).checked).reduce((a, r) => a + r.net, 0);
-  const paint = () => { const n = rows.filter((r) => boxes.get(r.id).checked).length; sumBox.textContent = `${n} of ${rows.length} invoices ticked · ${num2(Math.round(total() * 100) / 100)} AED excluding VAT`; };
+  const total = (k = 'net') => rows.filter((r) => boxes.get(r.id).checked).reduce((a, r) => a + r[k], 0);
+  const paint = () => { const n = rows.filter((r) => boxes.get(r.id).checked).length; sumBox.textContent = `${n} of ${rows.length} invoices ticked · ${num2(Math.round(total() * 100) / 100)} AED excluding VAT · ${num2(Math.round(total('total') * 100) / 100)} AED including VAT`; };
   const noLpo = h('input', { type: 'checkbox', onchange: () => retick() });
-  const hasLpo = (r) => !!String(r.lpo || '').trim() && !/^(-|n\/a|pending)$/i.test(String(r.lpo).trim());
+  const hasLpo = (r) => !!String(r.lpo || '').trim() && !/^(-|n\/a)$|pending/i.test(String(r.lpo).trim());
   const inRange = (r) => (!from.value || r.issue_date >= from.value) && (!to.value || r.issue_date <= to.value) && (hasLpo(r) || noLpo.checked);
   const retick = () => { rows.forEach((r) => { const b = boxes.get(r.id); b.disabled = !hasLpo(r) && !noLpo.checked; b.checked = inRange(r); }); paint(); };
   const loadRows = async () => {
@@ -502,8 +502,8 @@ async function soaDialog() {
     if (rows.length) from.value = rows[0].issue_date;
     const all = h('input', { type: 'checkbox', onchange: (e) => { rows.forEach((r) => { const b = boxes.get(r.id); b.checked = e.target.checked && !b.disabled; }); paint(); } });
     listBox.replaceChildren(h('div', { class: 'tablewrap soalist' }, h('table', {},
-      h('thead', {}, h('tr', {}, h('th', {}, all), h('th', {}, 'Invoice'), h('th', {}, 'Date'), h('th', {}, 'LPO'), h('th', { class: 'num' }, 'Amount excl. VAT'))),
-      h('tbody', {}, rows.map((r) => h('tr', {}, h('td', {}, boxes.get(r.id)), h('td', { class: 'nowrap' }, r.number), h('td', { class: 'nowrap' }, fmtDay(r.issue_date)), h('td', {}, hasLpo(r) ? r.lpo : h('span', { class: 'muted' }, 'no LPO')), h('td', { class: 'num' }, num2(r.net))))))));
+      h('thead', {}, h('tr', {}, h('th', {}, all), h('th', {}, 'Invoice'), h('th', {}, 'Date'), h('th', {}, 'LPO'), h('th', { class: 'num' }, 'Amount excl. VAT'), h('th', { class: 'num' }, 'Amount incl. VAT'))),
+      h('tbody', {}, rows.map((r) => h('tr', {}, h('td', {}, boxes.get(r.id)), h('td', { class: 'nowrap' }, r.number), h('td', { class: 'nowrap' }, fmtDay(r.issue_date)), h('td', {}, hasLpo(r) ? r.lpo : h('span', { class: 'muted' }, 'no LPO')), h('td', { class: 'num' }, num2(r.net)), h('td', { class: 'num' }, num2(r.total))))))));
     const gaps = new Set(rows.filter((r) => r.due_date).map((r) => Math.round((Date.parse(r.due_date) - Date.parse(r.issue_date)) / 86400000)));
     terms.value = gaps.size === 1 ? `${[...gaps][0]} days` : '';
     retick();
@@ -516,7 +516,7 @@ async function soaDialog() {
     window.open(`/api/app/statement/${kind}?client_id=${client.value}&ids=${ids.join(',')}&from=${from.value}&to=${to.value}&date=${to.value}&terms=${encodeURIComponent(terms.value)}&no_lpo=${noLpo.checked ? 1 : 0}&client_name=${encodeURIComponent(c ? c.name : '')}&_=${Date.now()}`, '_blank', 'noopener');
   };
   modal(h('h2', {}, 'Statement of account'),
-    h('p', { class: 'small muted' }, 'Only unpaid invoices are listed; paid, cancelled and credited invoices never appear. Amounts are shown without VAT. Untick an invoice to leave it out.'),
+    h('p', { class: 'small muted' }, 'Only unpaid invoices are listed; paid, cancelled and credited invoices never appear. Balances are shown without VAT, with an extra column for the invoice amount including VAT. Untick an invoice to leave it out.'),
     field('Customer', client), h('div', { class: 'grid2' }, field('From invoice date', from), field('To / statement date', to)), field('Payment terms', terms),
     h('label', { class: 'small' }, noLpo, ' Include invoices that have no LPO number (left out by default)'), listBox, sumBox,
     h('p', { class: 'actions' }, h('button', { class: 'btn red', onclick: () => openSoa('pdf') }, 'Open statement PDF'), h('button', { class: 'btn alt', onclick: () => openSoa('xlsx') }, 'Download Excel'), h('button', { class: 'btn alt', onclick: closeModal }, 'Close')));
