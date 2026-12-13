@@ -556,3 +556,25 @@ test('finance: uncollected share = profit of the uncollected jobs split 60/40 + 
     assert.equal(Math.round((f.dueA + f.dueB + u.dueA + u.dueB + f.reserve) * 100) / 100, Math.round((f.profit + f.costsBy.a + f.costsBy.b + f.costsBy.other + f.reserve + f.loans - f.loans) * 100) / 100);
   } finally { await t.close(); }
 });
+
+test('a loan settled from the profit that was already taken out of a shared job payout counts once', async () => {
+  const t = await startTestApp();
+  try {
+    await t.login('admin');
+    const q = (await t.call('admin', 'POST', '/api/app/quotations', t.quote({ lpo: '4600' }))).body.quotation;
+    for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q.id}/${to}`);
+    await t.call('admin', 'POST', `/api/app/quotations/${q.id}/accept`, { date: '2026-11-05', lpo: '4600' });
+    const inv = (await t.call('admin', 'POST', `/api/app/quotations/${q.id}/invoice`, { issue_date: '2026-12-01' })).body.invoice;
+    await t.call('admin', 'POST', `/api/app/invoices/${inv.id}/paid`, { method: 'Bank transfer', date: '2026-12-05' });
+    await t.call('admin', 'POST', `/api/app/quotations/${q.id}/share-paid`, { paid: true });
+    const l = (await t.call('admin', 'POST', '/api/app/partners/loans', { taken_on: '2026-09-01', amount: 100, note: 'advance' })).body.id;
+    const before = (await t.call('admin', 'GET', '/api/app/partners')).body;
+    await t.call('admin', 'POST', `/api/app/partners/loans/${l}/settle`, { settled_on: '2026-12-06', from_profit: true });
+    const p = (await t.call('admin', 'GET', '/api/app/partners')).body;
+    const f = (await t.call('admin', 'GET', '/api/app/finance')).body.totals;
+    assert.equal(f.uncollected.loans, 0, 'already taken out of the payout, nothing left to deduct from what is to come');
+    assert.equal(p.b.sharePaid, Math.round((before.b.sharePaid - 100) * 100) / 100); assert.equal(p.a.sharePaid, Math.round((before.a.sharePaid + 100) * 100) / 100);
+    assert.equal(Math.round((p.a.balance + p.b.balance) * 100), Math.round((before.a.balance + before.b.balance) * 100), 'the total owed to the partners is unchanged');
+    assert.equal(p.a.balance, Math.round((before.a.balance - 100) * 100) / 100); assert.equal(p.b.balance, Math.round((before.b.balance + 100) * 100) / 100, 'Mohamed kept the 100 out of the payout, so Ramdas is owed that much more than before');
+  } finally { await t.close(); }
+});

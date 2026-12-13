@@ -721,7 +721,11 @@ export function createService(ctx) {
       sharePaid.b += dist * (1 - pa) + tot(mine.filter((e) => payerOf(e) === 'b'));
       sharePaid.jobs++;
     });
-    sharePaid.a = round2(sharePaid.a); sharePaid.b = round2(sharePaid.b);
+    // a loan settled from the profit was taken out of what the partner was handed (Mohamed kept it), so it already sits inside the ticked jobs' payout: it counts once
+    const loansFromProfit = sum(loanAll.filter((l) => l.settled_on && l.settled_from_profit), 'amount');
+    const absorbed = round2(Math.min(loansFromProfit, sharePaid.b));
+    sharePaid.a = round2(sharePaid.a + absorbed); sharePaid.b = round2(sharePaid.b - absorbed);
+    const loansLeft = round2(loans - absorbed); // still to be taken from what is to come
     // room left to share: collected job profit, less all the general costs, less what was already shared (a ticked job is shared on its job profit)
     const sharedProfit = round2(paidJobs.filter((j) => j.share_paid).reduce((a2, j) => a2 + j.net - tot(exps.filter((e) => e.quotation_id === j.id)), 0));
     const shareRoom = round2(collectedJobProfit - overheads - sharedProfit);
@@ -751,7 +755,7 @@ export function createService(ctx) {
         uncollected: (() => { // what the partners will get once the uncollected invoices are paid: profit of the rest (60/40) + the costs not yet paid back, per "Paid by"
           const prof = round2(profit - profitCollected), pA = shareA(prof);
           const cA = round2(costsBy.a + costsBy.other - reimb.a), cB = round2(costsBy.b - reimb.b);
-          return { revenue: round2(revenue - revenuePaid), overheadsLeft: round2(overheads - overheadAlloc), profit: prof, a: pA, b: round2(prof - pA), costsA: cA, costsB: cB, loans, dueA: round2(pA + cA + loans), dueB: round2(prof - pA + cB - loans) }; // Ramdas's open personal loans are paid back to Mohamed out of what Ramdas is due
+          return { revenue: round2(revenue - revenuePaid), overheadsLeft: round2(overheads - overheadAlloc), profit: prof, a: pA, b: round2(prof - pA), costsA: cA, costsB: cB, loans: loansLeft, dueA: round2(pA + cA + loansLeft), dueB: round2(prof - pA + cB - loansLeft) }; // Ramdas's open personal loans are paid back to Mohamed out of what Ramdas is due
         })(),
         loansOpen, sharePaid, costsBy, reimb, overheadAlloc, shareRoom, overheadsLeft: round2(overheads - overheadAlloc), profitCollected, reservePct, reserve, loans, a, bGross, b, costsBack, payBackA: round2(costsBack + loans), loansBack: loans, dueA: round2(a + costsBack + loans), dueB: round2(b + reimb.b),
         declinedCost: sum(declined), pending: db.prepare("SELECT COUNT(*) n, COALESCE(SUM(total),0) s FROM expenses WHERE status<>'approved'").get(),
