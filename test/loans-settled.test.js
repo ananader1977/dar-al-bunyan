@@ -27,18 +27,18 @@ test('a settled personal loan stays on record but stops counting', async () => {
   } finally { await t.close(); }
 });
 
-test('a loan settled from the profit keeps reducing the partner share', async () => {
+test('a loan settled from the profit is recorded as such and stops counting', async () => {
   const t = await startTestApp();
   try {
     await t.login('admin');
     const l = (await t.call('admin', 'POST', '/api/app/partners/loans', { taken_on: '2026-09-01', amount: 1000, note: 'advance' })).body.id;
     assert.equal((await t.call('admin', 'POST', `/api/app/partners/loans/${l}/settle`, { settled_on: '2026-10-01', from_profit: true })).status, 200);
     let p = (await t.call('admin', 'GET', '/api/app/partners')).body;
-    assert.equal(p.b.loans, 1000, 'still deducted from the profit');
-    assert.equal(p.a.loansBack, 1000);
+    assert.equal(p.b.loans, 0, 'settled loans no longer move the balances');
+    assert.equal(p.a.loansBack, 0);
     assert.deepEqual(p.loanTotals, { open: 0, settled: 0, fromProfit: 1000 });
     assert.equal(p.loans[0].settled_from_profit, 1);
-    assert.equal((await t.call('admin', 'GET', '/api/app/finance')).body.totals.loans, 1000);
+    assert.equal((await t.call('admin', 'GET', '/api/app/finance')).body.totals.loans, 0);
     // reopening clears the flag
     await t.call('admin', 'POST', `/api/app/partners/loans/${l}/reopen`);
     assert.equal((await t.call('admin', 'GET', '/api/app/partners')).body.loans[0].settled_from_profit, 0);

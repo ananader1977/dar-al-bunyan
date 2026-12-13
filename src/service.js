@@ -676,7 +676,7 @@ export function createService(ctx) {
     const declined = allExps.filter((e) => e.quote_status === 'declined');
     const exps = allExps.filter((e) => e.quote_status !== 'declined');
     const loanAll = db.prepare('SELECT * FROM partner_loans ORDER BY taken_on').all().filter((l) => inRange(l.taken_on));
-    const loanRows = loanAll.filter((l) => !l.settled_on || l.settled_from_profit); // loans repaid in cash stay on record but no longer move any balance; loans settled from the profit keep reducing it
+    const loanRows = loanAll.filter((l) => !l.settled_on); // a settled loan (however it was settled) stays on record but no longer moves any balance
     const pa = num(s.partner_a_share, 60) / 100;
     const sum = (list, k = 'total') => round2(list.reduce((a, e) => a + e[k], 0));
     const shareA = (p) => round2(p * pa);
