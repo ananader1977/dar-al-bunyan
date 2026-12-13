@@ -92,7 +92,7 @@ test('customer payment is manual with a cheque number; share paid takes the job 
     // a camp cost recorded after the job was shared: profit is shared only after the general costs are covered, so the sharing was early (an advance) and nothing more is available
     assert.equal((await t.call('admin', 'POST', '/api/app/expenses', { amount: 100, cost_type: 'Camp', paid_by: 'Mohamed' })).status, 200);
     const late = await part();
-    assert.ok(late.b.available < 0, 'the partner who was paid before the camp cost was covered is in advance');
+    assert.equal(late.b.available, 0); assert.equal(late.a.available, 0, 'the advance shifts to the other partner\'s to-come instead of showing as available cash');
     assert.ok((await fin()).totals.shareRoom < 0);
     // untick and tick again: refused while the general costs are not covered
     assert.equal((await t.call('admin', 'POST', `/api/app/quotations/${q.id}/share-paid`, { paid: false })).status, 200);
