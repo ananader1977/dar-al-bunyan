@@ -60,7 +60,7 @@ export const adminViews = {
         h('div', { class: 'card' }, h('h2', {}, i.subject || 'Invoice'), h('dl', { class: 'kv' },
           h('dt', {}, 'Customer'), h('dd', {}, h('b', {}, c.name)), h('dt', {}, 'Email'), h('dd', {}, c.email || '-'),
           h('dt', {}, 'Invoice date'), h('dd', {}, fmtDay(i.issue_date)), h('dt', {}, 'Due date'), h('dd', {}, fmtDay(i.due_date)), h('dt', {}, 'Client LPO'), h('dd', {}, i.lpo || '-'),
-          h('dt', {}, 'Paid'), h('dd', {}, i.status === 'paid' ? `${fmtDay(i.paid_at)} · ${i.payment_method}${i.payment_ref ? ' · ' + i.payment_ref : ''}` : 'Not yet'),
+          h('dt', {}, 'Paid'), h('dd', {}, i.status === 'paid' ? `${fmtDay(i.paid_at)} · ${i.payment_method}${i.cheque_no ? ' no. ' + i.cheque_no : ''}${i.payment_ref ? ' · ' + i.payment_ref : ''}` : 'Not yet'),
           h('dt', {}, 'Emailed'), h('dd', {}, i.sent_at ? fmtStamp(i.sent_at) : 'Not yet'))),
         h('div', { class: 'card summary' }, h('h2', {}, 'Amount'),
           h('div', { class: 'r' }, h('span', {}, 'Net'), h('b', {}, money(i.net))), h('div', { class: 'r' }, h('span', {}, `VAT ${i.vat_rate}%`), h('b', {}, money(i.vat))),
@@ -142,14 +142,14 @@ export const adminViews = {
           h('tbody', {}, f.monthly.map((x) => h('tr', {}, h('td', { class: 'nowrap' }, fmtMonth(x.month)), cell(x.revenue), cell(x.cost), cell(x.profit, true), h('td', { class: 'num' }, `${pct(x.profit, x.revenue)}%`), cell(x.payable), cell(x.a), cell(x.bGross), cell(x.loans), cell(x.b), cell(x.payBack), cell(x.dueA, true)))),
           h('tfoot', {}, h('tr', {}, h('td', {}, 'Total'), cell(t.revenue), cell(t.cost), cell(t.profit), h('td', { class: 'num' }, `${t.margin}%`), cell(t.payable), cell(t.a), cell(t.bGross), cell(t.loans), cell(t.b), cell(t.payBackA), cell(t.dueA)))))),
         h('div', { class: 'card' }, h('h2', {}, 'Costs by type'), f.costTypes.map((x) => { const bar = h('i'); bar.style.width = `${(x.total / maxType) * 100}%`; return h('div', { class: 'small' }, h('div', { class: 'actions' }, h('span', {}, x.type), h('b', { class: 'num' }, `${num2(x.total)} · ${pct(x.total, t.cost)}%`)), h('div', { class: 'hbar' }, bar)); })),
-        h('div', { class: 'card' }, h('h2', {}, 'Accepted jobs'), h('p', { class: 'small muted' }, `Actual cost = approved expenses linked to the job. A job's profit becomes payable when the customer pays. Declined jobs are left out; their costs (${num2(t.declinedCost)} in this period) are carried by ${p.a}. Rows turn green when the share is marked paid.`), h('div', { class: 'tablewrap' }, h('table', {},
+        h('div', { class: 'card' }, h('h2', {}, 'Accepted jobs'), h('p', { class: 'small muted' }, `Actual cost = approved expenses linked to the job. Revenue is booked when the order is accepted; a job's profit becomes payable when you record the customer's payment (with the cheque number). Tick Share paid once the money has been handed to the partners: it then leaves what is still owed. Declined jobs are left out; their costs (${num2(t.declinedCost)} in this period) are carried by ${p.a}. Rows turn green when the share is marked paid.`), h('div', { class: 'tablewrap' }, h('table', {},
           h('thead', {}, h('tr', {}, h('th', {}, 'Job'), h('th', {}, 'Customer / subject'), h('th', { class: 'num' }, 'Revenue'), h('th', { class: 'num' }, 'Actual cost'), h('th', { class: 'num' }, 'Profit'), h('th', { class: 'num' }, 'Margin'), h('th', { class: 'num' }, `${p.a} ${p.aShare}%`), h('th', { class: 'num' }, `${p.b} ${p.bShare}%`), h('th', {}, 'Invoice'), h('th', {}, 'Customer paid'), h('th', {}, 'Share paid'), isAdmin() ? h('th', {}) : null)),
           h('tbody', {}, f.jobs.map((j) => h('tr', { class: j.share_paid ? 'paidrow' : '' },
             h('td', { class: 'nowrap' }, h('a', { href: `#quote/${j.id}` }, j.number), h('div', { class: 'small muted' }, fmtDay(j.rev_date))), h('td', {}, h('b', {}, j.client_name), h('div', { class: 'small muted' }, j.subject)),
             cell(j.net), cell(j.actual_cost), cell(j.profit, true), h('td', { class: 'num' }, `${j.margin}%`), cell(j.a), cell(j.b),
             h('td', {}, j.invoice_number ? [j.invoice_number, ' ', badge(j.invoice_status)] : muted('-')),
-            h('td', { class: 'nowrap' }, j.paid_at ? badge('paid') : badge('waiting'), j.paid_at ? h('div', { class: 'small muted' }, fmtDay(j.paid_at)) : null),
-            h('td', {}, h('input', { type: 'checkbox', checked: !!j.share_paid, 'aria-label': 'Revenue share paid', onchange: async (e) => { const tr = e.target.closest('tr'), on = e.target.checked; tr.classList.toggle('paidrow', on); if (!(await run(() => A('POST', `/quotations/${j.id}/share-paid`, { paid: on }), 'Saved'))) { e.target.checked = !on; tr.classList.toggle('paidrow', !on); } } })),
+            h('td', { class: 'nowrap' }, j.paid_at ? badge('paid') : badge('waiting'), j.paid_at ? h('div', { class: 'small muted' }, fmtDay(j.paid_at), j.invoice_cheque ? ` · cheque ${j.invoice_cheque}` : '') : null),
+            h('td', {}, h('input', { type: 'checkbox', checked: !!j.share_paid, disabled: !j.paid_at && !j.share_paid, title: j.paid_at ? '' : 'Record the customer payment first', 'aria-label': 'Revenue share paid', onchange: async (e) => { const tr = e.target.closest('tr'), on = e.target.checked; tr.classList.toggle('paidrow', on); if (!(await run(() => A('POST', `/quotations/${j.id}/share-paid`, { paid: on }), 'Saved'))) { e.target.checked = !on; tr.classList.toggle('paidrow', !on); } } })),
             isAdmin() ? h('td', { class: 'center' }, delButton(`quotation ${j.number}`, () => del.quote(j), load)) : null)))))));
     };
     const chips = h('div', { class: 'chips' }, presets.map(([l, a, b], i) => h('button', { class: i === 0 ? 'on' : '', onclick: (e) => { st.from = a; st.to = b; from.value = a; to.value = b; chips.querySelectorAll('button').forEach((x) => x.classList.remove('on')); e.target.classList.add('on'); load(); } }, l)));
@@ -165,11 +165,11 @@ export const adminViews = {
     const d = await A('GET', '/partners');
     const P = d.partners;
     const line = (k, v, cls = '') => h('div', { class: `r ${cls}` }, h('span', {}, k), h('b', { class: v < 0 ? 'negtxt' : '' }, money(v)));
-    const card = (name, x, rows, toCome) => h('div', { class: 'card summary' }, h('h2', {}, name), ...rows, line('Total entitlement', x.entitled, 'total'), line('Already paid out', -x.paid), line('Still owed', x.balance, 'total'), line('of the total, still to come from uncollected invoices', toCome));
+    const card = (name, x, rows) => h('div', { class: 'card summary' }, h('h2', {}, name), ...rows, line('Total entitlement', x.entitled, 'total'), line('Already paid out', -x.paid), x.sharePaid ? line('Share paid (jobs ticked)', -x.sharePaid) : null, line('Still owed', x.balance, 'total'), line('Available now (customers paid, not yet handed over)', x.available), line('Still to come from uncollected invoices', x.toCome));
     fill(el,
       h('div', { class: 'split' },
-        card(P.a, d.a, [line(`${P.aShare}% of profit`, d.a.share), line('Costs paid, to pay back', d.a.costsBack), line(`Personal loans of ${P.b} to pay back (open or settled from profit)`, d.a.loansBack)], d.a.toCome),
-        card(P.b, d.b, [line(`${P.bShare}% of profit`, d.b.share), line('Costs paid, to pay back', d.b.costs), line('Minus personal loans (open or settled from profit)', -d.b.loans)], d.b.toCome)),
+        card(P.a, d.a, [line(`${P.aShare}% of profit`, d.a.share), line('Costs paid, to pay back', d.a.costsBack), line(`Personal loans of ${P.b} to pay back (open or settled from profit)`, d.a.loansBack)]),
+        card(P.b, d.b, [line(`${P.bShare}% of profit`, d.b.share), line('Costs paid, to pay back', d.b.costs), line('Minus personal loans (open or settled from profit)', -d.b.loans)])),
       h('div', { class: 'alert info' }, d.waiting.jobs ? `Waiting for customer payment: ${d.waiting.jobs} job(s), revenue ${money(d.waiting.revenue)}. When paid, ${P.a} gets back their costs (${money(d.waiting.jobCost)}) and the profit (${money(d.waiting.profit)}) is shared.` : 'All accepted jobs are paid by the customers.',
         d.declinedCost ? ` Costs on declined jobs (${money(d.declinedCost)}) are carried by ${P.a} and are not paid back.` : ''),
       h('div', { class: 'split' },
@@ -526,10 +526,13 @@ async function soaDialog() {
 function paidDialog(i, done) {
   const date = h('input', { type: 'date', value: todayIso() });
   const method = h('select', {}, ['Bank transfer', 'Cheque', 'Cash', 'Card'].map((m) => h('option', { value: m }, m)));
-  const ref = h('input', { placeholder: 'Transfer or cheque number' });
-  modal(h('h2', {}, `Customer payment for ${i.number}`), h('p', {}, money(i.total)), field('Paid on', date), field('Method', method), field('Reference', ref),
-    h('p', { class: 'small muted' }, 'The job\'s profit becomes payable to the partners.'),
-    h('p', { class: 'actions' }, h('button', { class: 'btn ok', onclick: async () => { const r = await run(() => A('POST', `/invoices/${i.id}/paid`, { date: date.value, method: method.value, ref: ref.value }), 'Marked as paid'); if (r) { closeModal(); done(r); } } }, 'Save'), h('button', { class: 'btn alt', onclick: closeModal }, 'Cancel')));
+  const ref = h('input', { placeholder: 'Transfer reference (optional)' });
+  const cheque = h('input', { placeholder: 'Customer\'s cheque number' });
+  const chequeField = field('Cheque number (required)', cheque);
+  const sync = () => { chequeField.style.display = method.value === 'Cheque' ? '' : 'none'; }; method.onchange = sync; sync();
+  modal(h('h2', {}, `Customer payment for ${i.number}`), h('p', {}, money(i.total)), field('Paid on', date), field('Method', method), chequeField, field('Reference', ref),
+    h('p', { class: 'small muted' }, 'Record this only when the customer\'s payment has really arrived. The job\'s profit then becomes payable to the partners.'),
+    h('p', { class: 'actions' }, h('button', { class: 'btn ok', onclick: async () => { const r = await run(() => A('POST', `/invoices/${i.id}/paid`, { date: date.value, method: method.value, ref: ref.value, cheque_no: cheque.value }), 'Marked as paid'); if (r) { closeModal(); done(r); } } }, 'Save'), h('button', { class: 'btn alt', onclick: closeModal }, 'Cancel')));
 }
 function creditDialog(i, done) {
   const date = h('input', { type: 'date', value: todayIso() });

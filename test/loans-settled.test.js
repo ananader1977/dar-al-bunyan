@@ -57,6 +57,41 @@ test('every cost needs a Paid by (no Pending, no silent default)', async () => {
   } finally { await t.close(); }
 });
 
+test('customer payment is manual with a cheque number; share paid takes the job off what is owed; revenue is booked on acceptance', async () => {
+  const t = await startTestApp();
+  try {
+    await t.login('admin');
+    const q = (await t.call('admin', 'POST', '/api/app/quotations', t.quote({ lpo: '4500' }))).body.quotation;
+    for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q.id}/${to}`);
+    await t.call('admin', 'POST', `/api/app/quotations/${q.id}/accept`, { date: '2026-11-05', lpo: '4500' });
+    const inv = (await t.call('admin', 'POST', `/api/app/quotations/${q.id}/invoice`, { issue_date: '2026-12-01' })).body.invoice;
+    const fin = async () => (await t.call('admin', 'GET', '/api/app/finance')).body;
+    const part = async () => (await t.call('admin', 'GET', '/api/app/partners')).body;
+    let f = await fin();
+    assert.equal(f.jobs[0].rev_date, '2026-11-05', 'revenue is booked when the order is accepted, not on the invoice date');
+    assert.equal(f.totals.revenuePaid, 0, 'not collected until the payment is recorded');
+    // share paid is refused until the customer has paid
+    assert.equal((await t.call('admin', 'POST', `/api/app/quotations/${q.id}/share-paid`, { paid: true })).status, 400);
+    // a cheque payment needs the cheque number
+    assert.equal((await t.call('admin', 'POST', `/api/app/invoices/${inv.id}/paid`, { method: 'Cheque', date: '2026-12-05' })).status, 400);
+    const paid = await t.call('admin', 'POST', `/api/app/invoices/${inv.id}/paid`, { method: 'Cheque', date: '2026-12-05', cheque_no: '014500' });
+    assert.equal(paid.status, 200);
+    f = await fin();
+    assert.equal(f.jobs[0].invoice_cheque, '014500');
+    assert.equal(f.totals.revenuePaid, q.net);
+    const before = await part();
+    assert.equal(before.a.sharePaid, 0);
+    // tick share paid: the job's profit share leaves what is owed
+    assert.equal((await t.call('admin', 'POST', `/api/app/quotations/${q.id}/share-paid`, { paid: true })).status, 200);
+    const after = await part();
+    const j = (await fin()).jobs[0];
+    assert.equal(after.a.sharePaid, j.a); assert.equal(after.b.sharePaid, j.b);
+    assert.equal(after.a.balance, Math.round((before.a.balance - j.a) * 100) / 100);
+    assert.equal(after.b.balance, Math.round((before.b.balance - j.b) * 100) / 100);
+    assert.equal(after.b.available, Math.round((after.b.balance - after.b.toCome) * 100) / 100);
+  } finally { await t.close(); }
+});
+
 test('financial report export lists the client LPO and manual quotation of each job', async () => {
   const t = await startTestApp();
   try {

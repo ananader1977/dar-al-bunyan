@@ -378,7 +378,7 @@ test('expenses by Operations wait for the owner\'s approval', async () => {
   } finally { await t.close(); }
 });
 
-test('credit notes cancel issued invoices; revenue is dated by the invoice', async () => {
+test('credit notes cancel issued invoices; revenue is booked when the order is accepted', async () => {
   const t = await startTestApp();
   try {
     await t.login('admin'); await t.login('ops');
@@ -387,7 +387,7 @@ test('credit notes cancel issued invoices; revenue is dated by the invoice', asy
     await t.call('ops', 'POST', `/api/app/quotations/${q.id}/accept`, { date: '2026-09-15' });
     const inv = (await t.call('ops', 'POST', `/api/app/quotations/${q.id}/invoice`, { issue_date: '2026-10-03' })).body.invoice;
     const fin = (await t.call('ops', 'GET', '/api/app/finance')).body;
-    assert.equal(fin.monthly[0].month, '2026-10', 'revenue in the month of the invoice');
+    assert.equal(fin.monthly[0].month, '2026-09', 'revenue in the month the order was accepted, not the invoice month');
     assert.equal(fin.totals.revenueWaiting, q.net, 'not paid yet');
     await t.call('ops', 'POST', `/api/app/invoices/${inv.id}/send`, {});
     assert.equal((await t.call('ops', 'POST', `/api/app/invoices/${inv.id}/status`, { status: 'cancelled' })).status, 400, 'emailed: needs a credit note');

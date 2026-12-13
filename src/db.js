@@ -581,6 +581,11 @@ function migrate(db) {
   syncInvoiceClients(db);
   addCol(db, 'partner_loans', 'settled_on', "TEXT NOT NULL DEFAULT ''"); // '' = still open
   addCol(db, 'partner_loans', 'settled_by', 'INTEGER');
+  addCol(db, 'invoices', 'cheque_no', "TEXT NOT NULL DEFAULT ''"); // the customer's cheque number, when paid by cheque
+  for (const r of db.prepare("SELECT id, payment_ref FROM invoices WHERE payment_method='Cheque' AND cheque_no='' AND payment_ref LIKE '%cheque %'").all()) {
+    const m = /cheque\s+(\d{3,})/i.exec(r.payment_ref);
+    if (m) db.prepare('UPDATE invoices SET cheque_no=? WHERE id=?').run(m[1], r.id);
+  }
   addCol(db, 'partner_loans', 'settled_from_profit', 'INTEGER NOT NULL DEFAULT 0'); // 1 = repaid out of partner B's profit share: the deduction stays
   addCol(db, 'quotations', 'remarks', "TEXT NOT NULL DEFAULT ''"); // internal remarks, never printed
   addCol(db, 'expenses', 'status', "TEXT NOT NULL DEFAULT 'approved'"); // pending / approved / returned

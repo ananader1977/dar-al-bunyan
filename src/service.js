@@ -485,14 +485,16 @@ export function createService(ctx) {
     return r;
   }
   /** The customer paid: the invoice and its job are paid (the job's profit becomes payable to the partners). */
-  function markPaid(id, { date, method = 'Bank transfer', ref = '' } = {}, user = null) {
+  function markPaid(id, { date, method = 'Bank transfer', ref = '', cheque_no = '' } = {}, user = null) {
     const inv = getInvoice(id);
     if (inv.status === 'cancelled') bad('This invoice is cancelled.');
+    const cheque = /^cheque$/i.test(String(method)) ? clampStr(cheque_no, 60).trim() : '';
+    if (user && /^cheque$/i.test(String(method)) && !cheque) bad('Enter the customer\'s cheque number.');
     const d = isoDate(date, today());
     tx(db, () => {
-      db.prepare("UPDATE invoices SET status='paid', paid_at=?, payment_method=?, payment_ref=? WHERE id=?").run(d, clampStr(method, 60), clampStr(ref, 120), inv.id);
+      db.prepare("UPDATE invoices SET status='paid', paid_at=?, payment_method=?, payment_ref=?, cheque_no=? WHERE id=?").run(d, clampStr(method, 60), clampStr(ref, 120), cheque, inv.id);
       if (inv.quotation_id) db.prepare('UPDATE quotations SET paid_at=? WHERE id=?').run(d, inv.quotation_id);
-      audit(user, 'invoice paid', 'invoice', inv.id, `${inv.number} - AED ${inv.total} - ${method}`);
+      audit(user, 'invoice paid', 'invoice', inv.id, `${inv.number} - AED ${inv.total} - ${method}${cheque ? ' ' + cheque : ''}`);
     });
     return getInvoice(inv.id);
   }
@@ -500,7 +502,7 @@ export function createService(ctx) {
     const inv = getInvoice(id);
     tx(db, () => {
       if (status === 'issued') {
-        db.prepare("UPDATE invoices SET status='issued', paid_at=NULL, payment_method='', payment_ref='' WHERE id=?").run(inv.id);
+        db.prepare("UPDATE invoices SET status='issued', paid_at=NULL, payment_method='', payment_ref='', cheque_no='' WHERE id=?").run(inv.id);
         if (inv.quotation_id) db.prepare('UPDATE quotations SET paid_at=NULL WHERE id=?').run(inv.quotation_id);
         audit(user, 'invoice marked unpaid', 'invoice', inv.id, inv.number);
       } else if (status === 'cancelled') {
@@ -658,16 +660,17 @@ export function createService(ctx) {
   }
 
   // ---------- finance report ----------
-  // Revenue = net (before VAT) of accepted jobs, dated by the invoice date (or the acceptance date when not invoiced yet).
+  // Revenue = net (before VAT) of accepted jobs, booked on the date the order was accepted.
   // Costs = approved expenses by paid date. "Payable" figures only use jobs the customer has paid.
-  const REV_DATE = `COALESCE((SELECT i.issue_date FROM invoices i WHERE i.quotation_id=q.id AND i.status<>'cancelled' ORDER BY i.id DESC LIMIT 1), q.closed_at, q.quote_date)`;
+  const REV_DATE = `COALESCE(NULLIF(substr(q.closed_at,1,10),''), (SELECT i.issue_date FROM invoices i WHERE i.quotation_id=q.id AND i.status<>'cancelled' ORDER BY i.id DESC LIMIT 1), q.quote_date)`; // booked when the order is accepted
   function finance({ from, to } = {}) {
     const s = S();
     const inRange = (d) => (!from || d >= from) && (!to || d <= to);
     const jobs = db.prepare(`SELECT q.id,q.number,q.subject,q.quote_date,q.closed_at,q.paid_at,q.net,q.cost_total,q.share_paid,q.status,q.lpo,q.manual_no,c.name client_name, ${REV_DATE} rev_date,
       (SELECT COALESCE(SUM(total),0) FROM expenses e WHERE e.quotation_id=q.id AND e.status='approved') actual_cost,
       (SELECT number FROM invoices i WHERE i.quotation_id=q.id AND i.status<>'cancelled') invoice_number,
-      (SELECT status FROM invoices i WHERE i.quotation_id=q.id AND i.status<>'cancelled') invoice_status
+      (SELECT status FROM invoices i WHERE i.quotation_id=q.id AND i.status<>'cancelled') invoice_status,
+      (SELECT cheque_no FROM invoices i WHERE i.quotation_id=q.id AND i.status<>'cancelled') invoice_cheque
       FROM quotations q JOIN clients c ON c.id=q.client_id WHERE q.status='accepted' ORDER BY rev_date DESC, q.id DESC`).all().filter((j) => inRange(j.rev_date));
     const allExps = db.prepare("SELECT e.*, q.status quote_status, q.paid_at quote_paid_at FROM expenses e LEFT JOIN quotations q ON q.id=e.quotation_id WHERE e.status='approved'").all().filter((e) => inRange(e.paid_on));
     const declined = allExps.filter((e) => e.quote_status === 'declined');
@@ -706,6 +709,18 @@ export function createService(ctx) {
     const costsBy = { a: sum(exps.filter((e) => who(e) === String(s.partner_a).trim().toLowerCase())), b: sum(exps.filter((e) => who(e) === String(s.partner_b).trim().toLowerCase())) };
     costsBy.other = round2(cost - costsBy.a - costsBy.b);
     const costsBack = reimb.a;
+    // jobs ticked "Share paid" (customer paid and the money handed to the partners): their profit shares and costs paid back are already distributed
+    const sharePaid = { a: 0, b: 0, jobs: 0 };
+    const tot = (list) => list.reduce((x, e) => x + e.total, 0);
+    const overB = overheads > 0 ? tot(exps.filter((e) => !e.quotation_id && payerOf(e) === 'b')) / overheads : 0;
+    paidJobs.filter((j) => j.share_paid).forEach((j) => {
+      const mine = exps.filter((e) => e.quotation_id === j.id), oh = j.net * overheadRate, pj = j.net - tot(mine) - oh;
+      const dist = pj - Math.max(0, pj) * reservePct / 100;
+      sharePaid.a += dist * pa + tot(mine.filter((e) => payerOf(e) === 'a')) + oh * (1 - overB);
+      sharePaid.b += dist * (1 - pa) + tot(mine.filter((e) => payerOf(e) === 'b')) + oh * overB;
+      sharePaid.jobs++;
+    });
+    sharePaid.a = round2(sharePaid.a); sharePaid.b = round2(sharePaid.b);
     const months = {};
     const m = (d) => (months[d.slice(0, 7)] ||= { month: d.slice(0, 7), revenue: 0, revenuePaid: 0, cost: 0, jobCostPaid: 0, overheads: 0, loans: 0 });
     jobs.forEach((j) => { const x = m(j.rev_date); x.revenue += j.net; if (paidIds.has(j.id)) x.revenuePaid += j.net; });
@@ -734,7 +749,7 @@ export function createService(ctx) {
           const cA = round2(costsBy.a + costsBy.other - reimb.a), cB = round2(costsBy.b - reimb.b);
           return { revenue: round2(revenue - revenuePaid), profit: prof, a: pA, b: round2(prof - pA), costsA: cA, costsB: cB, loans, dueA: round2(pA + cA + loans), dueB: round2(prof - pA + cB - loans) }; // Ramdas's open personal loans are paid back to Mohamed out of what Ramdas is due
         })(),
-        costsBy, reimb, overheadRate: round2(overheadRate * 100), overheadAlloc, profitCollected, reservePct, reserve, loans, a, bGross, b, costsBack, payBackA: round2(costsBack + loans), loansBack: loans, dueA: round2(a + costsBack + loans), dueB: round2(b + reimb.b),
+        sharePaid, costsBy, reimb, overheadRate: round2(overheadRate * 100), overheadAlloc, profitCollected, reservePct, reserve, loans, a, bGross, b, costsBack, payBackA: round2(costsBack + loans), loansBack: loans, dueA: round2(a + costsBack + loans), dueB: round2(b + reimb.b),
         declinedCost: sum(declined), pending: db.prepare("SELECT COUNT(*) n, COALESCE(SUM(total),0) s FROM expenses WHERE status<>'approved'").get(),
       },
       monthly,
@@ -758,8 +773,10 @@ export function createService(ctx) {
     const B_ = { share: round2(t.profit - profA), costs: t.costsBy.b, loans: t.loans };
     A_.entitled = round2(A_.share + A_.costsBack + A_.loansBack); B_.entitled = round2(B_.share + B_.costs - B_.loans);
     A_.paid = paidTo('a'); B_.paid = paidTo('b');
-    A_.toCome = round2(u.dueA - t.loans); B_.toCome = round2(u.dueB + t.loans); // part of the total that waits for uncollected invoices
-    A_.balance = round2(A_.entitled - A_.paid); B_.balance = round2(B_.entitled - B_.paid);
+    A_.sharePaid = t.sharePaid.a; B_.sharePaid = t.sharePaid.b; // already handed over, through the jobs ticked "Share paid"
+    A_.balance = round2(A_.entitled - A_.paid - A_.sharePaid); B_.balance = round2(B_.entitled - B_.paid - B_.sharePaid);
+    A_.toCome = round2(u.dueA); B_.toCome = round2(u.dueB); // same figures as the dashboard: the loan is settled out of the uncollected invoices
+    A_.available = round2(A_.balance - A_.toCome); B_.available = round2(B_.balance - B_.toCome); // collected, and not yet paid to him
     const owed = { a: A_.balance, b: B_.balance };
     const tot = (f) => round2(loans.filter(f).reduce((a, l) => a + l.amount, 0));
     const open = tot((l) => !l.settled_on), settled = tot((l) => l.settled_on && !l.settled_from_profit), fromProfit = tot((l) => l.settled_on && l.settled_from_profit);
