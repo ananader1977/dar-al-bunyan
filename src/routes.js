@@ -134,6 +134,10 @@ export function registerRoutes(app, ctx) {
   app.post('/api/app/quotations/:id/share-paid', U, async (req, res) => {
     const b = await req.json();
     if (b.paid && !db.prepare("SELECT 1 FROM invoices WHERE quotation_id=? AND status='paid'").get(id(req)) && !db.prepare('SELECT 1 FROM quotations WHERE id=? AND paid_at IS NOT NULL').get(id(req))) throw new HttpError(400, 'The customer has not paid this job yet: record the customer payment first.');
+    if (b.paid && !db.prepare('SELECT share_paid FROM quotations WHERE id=?').get(id(req))?.share_paid) { // profit is shared only after the general costs (camp, utilities...) are covered
+      const f = svc.finance({}), j = f.jobs.find((x) => x.id === id(req)), jp = j ? Math.round(j.profit * 100) / 100 : 0;
+      if (jp > f.totals.shareRoom + 0.005) throw new HttpError(400, `The general costs (camp, utilities...) are not covered yet: only AED ${Math.max(0, f.totals.shareRoom).toFixed(2)} of profit can be shared now, this job's profit is AED ${jp.toFixed(2)}.`);
+    }
     db.prepare('UPDATE quotations SET share_paid=? WHERE id=?').run(b.paid ? 1 : 0, id(req));
     res.json({ ok: true });
   });
