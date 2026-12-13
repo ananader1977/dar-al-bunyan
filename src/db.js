@@ -581,6 +581,7 @@ function migrate(db) {
   syncInvoiceClients(db);
   addCol(db, 'partner_loans', 'settled_on', "TEXT NOT NULL DEFAULT ''"); // '' = still open
   addCol(db, 'partner_loans', 'settled_by', 'INTEGER');
+  addCol(db, 'partner_loans', 'settled_from_profit', 'INTEGER NOT NULL DEFAULT 0'); // 1 = repaid out of partner B's profit share: the deduction stays
   addCol(db, 'quotations', 'remarks', "TEXT NOT NULL DEFAULT ''"); // internal remarks, never printed
   addCol(db, 'expenses', 'status', "TEXT NOT NULL DEFAULT 'approved'"); // pending / approved / returned
   addCol(db, 'attachments', 'is_lpo', 'INTEGER NOT NULL DEFAULT 0');
