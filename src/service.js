@@ -693,8 +693,11 @@ export function createService(ctx) {
     const revenuePaid = sum(paidJobs, 'net');
     const jobCostPaid = sum(exps.filter((e) => e.quotation_id && paidIds.has(e.quotation_id)));
     // Cash-basis waterfall: collected revenue - costs of the collected jobs - overheads allocated by revenue (overheads / all revenue x collected revenue) - reserve %, split 60/40
-    const overheadRate = revenue > 0 ? overheads / revenue : 0;
-    const overheadAlloc = round2(revenuePaid * overheadRate);
+    // jobs already ticked "Share paid" were distributed on their job profit alone, so the other costs (camp, utilities...) fall on the revenue not yet distributed
+    const sharedJobs = paidJobs.filter((j) => j.share_paid);
+    const revShared = sum(sharedJobs, 'net');
+    const overheadRate = revenue - revShared > 0 ? overheads / (revenue - revShared) : 0;
+    const overheadAlloc = round2((revenuePaid - revShared) * overheadRate);
     const profitCollected = round2(revenuePaid - jobCostPaid - overheadAlloc);
     const reservePct = Math.min(100, Math.max(0, num(s.profit_reserve_pct, 0)));
     const reserve = round2(Math.max(0, profitCollected) * reservePct / 100);
@@ -714,7 +717,7 @@ export function createService(ctx) {
     const tot = (list) => list.reduce((x, e) => x + e.total, 0);
     const overB = overheads > 0 ? tot(exps.filter((e) => !e.quotation_id && payerOf(e) === 'b')) / overheads : 0;
     paidJobs.filter((j) => j.share_paid).forEach((j) => {
-      const mine = exps.filter((e) => e.quotation_id === j.id), oh = j.net * overheadRate, pj = j.net - tot(mine) - oh;
+      const mine = exps.filter((e) => e.quotation_id === j.id), oh = 0, pj = j.net - tot(mine);
       const dist = pj - Math.max(0, pj) * reservePct / 100;
       sharePaid.a += dist * pa + tot(mine.filter((e) => payerOf(e) === 'a')) + oh * (1 - overB);
       sharePaid.b += dist * (1 - pa) + tot(mine.filter((e) => payerOf(e) === 'b')) + oh * overB;
@@ -722,12 +725,12 @@ export function createService(ctx) {
     });
     sharePaid.a = round2(sharePaid.a); sharePaid.b = round2(sharePaid.b);
     const months = {};
-    const m = (d) => (months[d.slice(0, 7)] ||= { month: d.slice(0, 7), revenue: 0, revenuePaid: 0, cost: 0, jobCostPaid: 0, overheads: 0, loans: 0 });
-    jobs.forEach((j) => { const x = m(j.rev_date); x.revenue += j.net; if (paidIds.has(j.id)) x.revenuePaid += j.net; });
+    const m = (d) => (months[d.slice(0, 7)] ||= { month: d.slice(0, 7), revenue: 0, revenuePaid: 0, revenueUnshared: 0, cost: 0, jobCostPaid: 0, overheads: 0, loans: 0 });
+    jobs.forEach((j) => { const x = m(j.rev_date); x.revenue += j.net; if (paidIds.has(j.id)) { x.revenuePaid += j.net; if (!j.share_paid) x.revenueUnshared += j.net; } });
     exps.forEach((e) => { const x = m(e.paid_on); x.cost += e.total; if (!e.quotation_id) x.overheads += e.total; else if (paidIds.has(e.quotation_id)) x.jobCostPaid += e.total; });
     loanRows.forEach((l) => { m(l.taken_on).loans += l.amount; });
     const monthly = Object.values(months).sort((x, y) => y.month.localeCompare(x.month)).map((x) => {
-      const p = round2(x.revenue - x.cost), pay = round2(x.revenuePaid - x.jobCostPaid - x.revenuePaid * overheadRate), ma = shareA(pay), back = round2(x.jobCostPaid + x.revenuePaid * overheadRate + x.loans);
+      const p = round2(x.revenue - x.cost), pay = round2(x.revenuePaid - x.jobCostPaid - x.revenueUnshared * overheadRate), ma = shareA(pay), back = round2(x.jobCostPaid + x.revenueUnshared * overheadRate + x.loans);
       return { month: x.month, revenue: round2(x.revenue), cost: round2(x.cost), profit: p, payable: pay, a: ma, bGross: round2(pay - ma), loans: round2(x.loans), b: round2(pay - ma - x.loans), payBack: back, dueA: round2(ma + back) };
     });
     const byType = {};
@@ -747,7 +750,7 @@ export function createService(ctx) {
         uncollected: (() => { // what the partners will get once the uncollected invoices are paid: profit of the rest (60/40) + the costs not yet paid back, per "Paid by"
           const prof = round2(profit - profitCollected), pA = shareA(prof);
           const cA = round2(costsBy.a + costsBy.other - reimb.a), cB = round2(costsBy.b - reimb.b);
-          return { revenue: round2(revenue - revenuePaid), profit: prof, a: pA, b: round2(prof - pA), costsA: cA, costsB: cB, loans, dueA: round2(pA + cA + loans), dueB: round2(prof - pA + cB - loans) }; // Ramdas's open personal loans are paid back to Mohamed out of what Ramdas is due
+          return { revenue: round2(revenue - revenuePaid), overheadsLeft: round2(overheads - overheadAlloc), profit: prof, a: pA, b: round2(prof - pA), costsA: cA, costsB: cB, loans, dueA: round2(pA + cA + loans), dueB: round2(prof - pA + cB - loans) }; // Ramdas's open personal loans are paid back to Mohamed out of what Ramdas is due
         })(),
         sharePaid, costsBy, reimb, overheadRate: round2(overheadRate * 100), overheadAlloc, profitCollected, reservePct, reserve, loans, a, bGross, b, costsBack, payBackA: round2(costsBack + loans), loansBack: loans, dueA: round2(a + costsBack + loans), dueB: round2(b + reimb.b),
         declinedCost: sum(declined), pending: db.prepare("SELECT COUNT(*) n, COALESCE(SUM(total),0) s FROM expenses WHERE status<>'approved'").get(),

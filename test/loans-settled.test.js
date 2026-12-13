@@ -79,6 +79,7 @@ test('customer payment is manual with a cheque number; share paid takes the job 
     f = await fin();
     assert.equal(f.jobs[0].invoice_cheque, '014500');
     assert.equal(f.totals.revenuePaid, q.net);
+    assert.equal((await t.call('admin', 'POST', '/api/app/expenses', { amount: 100, cost_type: 'Camp', paid_by: 'Mohamed' })).status, 200); // a company cost (camp, utilities...) not tied to any job
     const before = await part();
     assert.equal(before.a.sharePaid, 0);
     // tick share paid: the job's profit share leaves what is owed
@@ -89,6 +90,9 @@ test('customer payment is manual with a cheque number; share paid takes the job 
     assert.equal(after.a.balance, Math.round((before.a.balance - j.a) * 100) / 100);
     assert.equal(after.b.balance, Math.round((before.b.balance - j.b) * 100) / 100);
     assert.equal(after.b.available, Math.round((after.b.balance - after.b.toCome) * 100) / 100);
+    // the shared job was distributed on its job profit alone, so the camp cost is still to be recovered from the uncollected side: nothing more is available now
+    assert.equal(after.a.available, 0); assert.equal(after.b.available, 0);
+    assert.equal(after.a.toCome, after.a.balance); assert.ok(after.a.balance > 0, 'Mohamed still gets the camp cost back');
   } finally { await t.close(); }
 });
 
