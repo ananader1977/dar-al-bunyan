@@ -209,7 +209,7 @@ test('attachments: everyone, on all records; local storage round trip', async ()
     const link = await t.call('ops', 'POST', '/api/app/attachments', { entity: 'quotation', id: q.id, name: 'Drawing', link: 'https://drive.google.com/file/d/abc/view' });
     assert.equal(link.body.attachments.length, 2);
     assert.equal((await t.call('ops', 'POST', '/api/app/attachments', { entity: 'quotation', id: q.id, name: 'x', link: 'https://evil.example/x' })).status, 400);
-    const e = (await t.call('admin', 'POST', '/api/app/expenses', { amount: 50, cost_type: 'Parking' })).body;
+    const e = (await t.call('admin', 'POST', '/api/app/expenses', { amount: 50, cost_type: 'Parking', paid_by: 'Mohamed' })).body;
     assert.equal((await t.call('ops', 'POST', '/api/app/attachments', { entity: 'expense', id: e.id, name: 'r.txt', data: 'aGk=' })).status, 200);
     assert.equal((await t.call('admin', 'POST', '/api/app/attachments', { entity: 'expense', id: e.id, name: 'r.txt', data: 'aGk=' })).status, 200);
   } finally { await t.close(); }
@@ -287,7 +287,7 @@ test('attachment counts in the lists and per-record attachment list', async () =
     await t.call('ops', 'POST', '/api/app/attachments', { entity: 'quotation', id: q.id, name: 'b.txt', data: 'aGk=' });
     assert.equal((await t.call('ops', 'GET', '/api/app/quotations')).body.rows[0].attach_count, 2);
     assert.equal((await t.call('ops', 'GET', `/api/app/attachments?entity=quotation&id=${q.id}`)).body.attachments.length, 2);
-    const e = (await t.call('admin', 'POST', '/api/app/expenses', { amount: 10, cost_type: 'Parking' })).body;
+    const e = (await t.call('admin', 'POST', '/api/app/expenses', { amount: 10, cost_type: 'Parking', paid_by: 'Mohamed' })).body;
     await t.call('admin', 'POST', '/api/app/attachments', { entity: 'expense', id: e.id, name: 'receipt.txt', data: 'aGk=' });
     assert.equal((await t.call('admin', 'GET', '/api/app/expenses')).body.rows[0].attach_count, 1);
     assert.equal((await t.call('ops', 'GET', `/api/app/attachments?entity=expense&id=${e.id}`)).body.attachments.length, 1);
@@ -357,7 +357,7 @@ test('expenses by Operations wait for the owner\'s approval', async () => {
   const t = await startTestApp();
   try {
     await t.login('admin'); await t.login('ops');
-    const e = (await t.call('ops', 'POST', '/api/app/expenses', { paid_on: '2026-10-10', amount: 250, cost_type: 'Parking' })).body;
+    const e = (await t.call('ops', 'POST', '/api/app/expenses', { paid_on: '2026-10-10', amount: 250, cost_type: 'Parking', paid_by: 'Mohamed' })).body;
     const row = () => t.ctx.db.prepare('SELECT * FROM expenses WHERE id=?').get(e.id);
     assert.equal(row().status, 'pending');
     await t.ctx.flush();
@@ -368,12 +368,12 @@ test('expenses by Operations wait for the owner\'s approval', async () => {
     assert.equal((await t.call('admin', 'POST', `/api/app/expenses/${e.id}/return`, {})).status, 400, 'a note is required');
     await t.call('admin', 'POST', `/api/app/expenses/${e.id}/return`, { note: 'Attach the receipt' });
     assert.equal(row().status, 'returned'); assert.equal(row().review_note, 'Attach the receipt');
-    await t.call('ops', 'PUT', `/api/app/expenses/${e.id}`, { paid_on: '2026-10-10', amount: 250, cost_type: 'Parking' });
+    await t.call('ops', 'PUT', `/api/app/expenses/${e.id}`, { paid_on: '2026-10-10', amount: 250, cost_type: 'Parking', paid_by: 'Mohamed' });
     assert.equal(row().status, 'pending');
     await t.call('admin', 'POST', `/api/app/expenses/${e.id}/approve`, {});
     f = (await t.call('admin', 'GET', '/api/app/finance')).body.totals;
     assert.equal(f.cost, 250); assert.equal(f.overheads, 250);
-    const own = (await t.call('admin', 'POST', '/api/app/expenses', { amount: 10, cost_type: 'Parking' })).body;
+    const own = (await t.call('admin', 'POST', '/api/app/expenses', { amount: 10, cost_type: 'Parking', paid_by: 'Mohamed' })).body;
     assert.equal(t.ctx.db.prepare('SELECT status FROM expenses WHERE id=?').get(own.id).status, 'approved', "the owner's expenses count straight away");
   } finally { await t.close(); }
 });

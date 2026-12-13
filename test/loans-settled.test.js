@@ -9,11 +9,11 @@ test('a settled personal loan stays on record but stops counting', async () => {
     const add = async (amount, note) => (await t.call('admin', 'POST', '/api/app/partners/loans', { taken_on: '2026-09-01', amount, note })).body.id;
     const l1 = await add(2000, 'cash advance'); const l2 = await add(500, 'fuel');
     let p = (await t.call('admin', 'GET', '/api/app/partners')).body;
-    assert.equal(p.b.loans, 2500); assert.equal(p.a.loansBack, 2500); assert.deepEqual(p.loanTotals, { open: 2500, settled: 0 });
+    assert.equal(p.b.loans, 2500); assert.equal(p.a.loansBack, 2500); assert.deepEqual(p.loanTotals, { open: 2500, settled: 0, fromProfit: 0 });
     // settle the 2,000 loan
     assert.equal((await t.call('admin', 'POST', `/api/app/partners/loans/${l1}/settle`, { settled_on: '2026-10-01' })).status, 200);
     p = (await t.call('admin', 'GET', '/api/app/partners')).body;
-    assert.equal(p.b.loans, 500); assert.equal(p.a.loansBack, 500); assert.deepEqual(p.loanTotals, { open: 500, settled: 2000 });
+    assert.equal(p.b.loans, 500); assert.equal(p.a.loansBack, 500); assert.deepEqual(p.loanTotals, { open: 500, settled: 2000, fromProfit: 0 });
     assert.equal(p.loans.length, 2); assert.equal(p.loans.find((x) => x.id === l1).settled_on, '2026-10-01');
     assert.equal((await t.call('admin', 'GET', '/api/app/finance')).body.totals.loans, 500);
     // cannot settle twice, nor before it was taken
@@ -24,6 +24,36 @@ test('a settled personal loan stays on record but stops counting', async () => {
     assert.equal((await t.call('admin', 'POST', `/api/app/partners/loans/${l1}/reopen`)).status, 200);
     p = (await t.call('admin', 'GET', '/api/app/partners')).body;
     assert.equal(p.b.loans, 2500);
+  } finally { await t.close(); }
+});
+
+test('a loan settled from the profit keeps reducing the partner share', async () => {
+  const t = await startTestApp();
+  try {
+    await t.login('admin');
+    const l = (await t.call('admin', 'POST', '/api/app/partners/loans', { taken_on: '2026-09-01', amount: 1000, note: 'advance' })).body.id;
+    assert.equal((await t.call('admin', 'POST', `/api/app/partners/loans/${l}/settle`, { settled_on: '2026-10-01', from_profit: true })).status, 200);
+    let p = (await t.call('admin', 'GET', '/api/app/partners')).body;
+    assert.equal(p.b.loans, 1000, 'still deducted from the profit');
+    assert.equal(p.a.loansBack, 1000);
+    assert.deepEqual(p.loanTotals, { open: 0, settled: 0, fromProfit: 1000 });
+    assert.equal(p.loans[0].settled_from_profit, 1);
+    assert.equal((await t.call('admin', 'GET', '/api/app/finance')).body.totals.loans, 1000);
+    // reopening clears the flag
+    await t.call('admin', 'POST', `/api/app/partners/loans/${l}/reopen`);
+    assert.equal((await t.call('admin', 'GET', '/api/app/partners')).body.loans[0].settled_from_profit, 0);
+  } finally { await t.close(); }
+});
+
+test('every cost needs a Paid by (no Pending, no silent default)', async () => {
+  const t = await startTestApp();
+  try {
+    await t.login('admin');
+    const post = (extra) => t.call('admin', 'POST', '/api/app/expenses', { amount: 10, cost_type: 'Parking', ...extra });
+    assert.equal((await post({})).status, 400);
+    assert.equal((await post({ paid_by: '' })).status, 400);
+    assert.equal((await post({ paid_by: 'Pending' })).status, 400);
+    assert.equal((await post({ paid_by: 'Mohamed' })).status, 200);
   } finally { await t.close(); }
 });
 

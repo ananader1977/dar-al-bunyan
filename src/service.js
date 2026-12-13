@@ -586,6 +586,8 @@ export function createService(ctx) {
     const qid = e.quotation_id ? Number(e.quotation_id) : null;
     if (qid && !db.prepare('SELECT 1 FROM quotations WHERE id=?').get(qid)) bad('Linked quotation not found.');
     if (/loan/i.test(String(e.cost_type || ''))) bad('Personal loans are recorded on the Partners page, not as an expense.');
+    // every cost records who paid it (the source of the money); the Excel import (no role) keeps its own default
+    if (user?.role && (!String(e.paid_by || '').trim() || /^pending$/i.test(String(e.paid_by).trim()))) bad('Choose who paid this cost (Paid by).');
     // the owner's (and the Excel import's) expenses count straight away; Operations' expenses wait for approval
     const approved = isAdmin(user) || !user?.role;
     const status = approved ? 'approved' : 'pending';
@@ -671,7 +673,7 @@ export function createService(ctx) {
     const declined = allExps.filter((e) => e.quote_status === 'declined');
     const exps = allExps.filter((e) => e.quote_status !== 'declined');
     const loanAll = db.prepare('SELECT * FROM partner_loans ORDER BY taken_on').all().filter((l) => inRange(l.taken_on));
-    const loanRows = loanAll.filter((l) => !l.settled_on); // settled loans stay on record but no longer move any balance
+    const loanRows = loanAll.filter((l) => !l.settled_on || l.settled_from_profit); // loans repaid in cash stay on record but no longer move any balance; loans settled from the profit keep reducing it
     const pa = num(s.partner_a_share, 60) / 100;
     const sum = (list, k = 'total') => round2(list.reduce((a, e) => a + e[k], 0));
     const shareA = (p) => round2(p * pa);
@@ -759,8 +761,9 @@ export function createService(ctx) {
     A_.toCome = round2(u.dueA - t.loans); B_.toCome = round2(u.dueB + t.loans); // part of the total that waits for uncollected invoices
     A_.balance = round2(A_.entitled - A_.paid); B_.balance = round2(B_.entitled - B_.paid);
     const owed = { a: A_.balance, b: B_.balance };
-    const open = round2(loans.filter((l) => !l.settled_on).reduce((a, l) => a + l.amount, 0)), settled = round2(loans.filter((l) => l.settled_on).reduce((a, l) => a + l.amount, 0));
-    return { owed, loanTotals: { open, settled }, partners: f.partners, a: A_, b: B_, waiting: { revenue: t.revenueWaiting, jobCost: t.jobCostWaiting, profit: t.profitWaiting, jobs: t.jobsWaiting }, declinedCost: t.declinedCost, payments: pays, loans };
+    const tot = (f) => round2(loans.filter(f).reduce((a, l) => a + l.amount, 0));
+    const open = tot((l) => !l.settled_on), settled = tot((l) => l.settled_on && !l.settled_from_profit), fromProfit = tot((l) => l.settled_on && l.settled_from_profit);
+    return { owed, loanTotals: { open, settled, fromProfit }, partners: f.partners, a: A_, b: B_, waiting: { revenue: t.revenueWaiting, jobCost: t.jobCostWaiting, profit: t.profitWaiting, jobs: t.jobsWaiting }, declinedCost: t.declinedCost, payments: pays, loans };
   }
   function savePayment(user, b) {
     const amount = round2(num(b.amount));
@@ -785,14 +788,15 @@ export function createService(ctx) {
     if (l.settled_on) bad('This loan is already settled.');
     const on = isoDate(b?.settled_on, today());
     if (on < l.taken_on) bad('The settled date cannot be before the date the loan was taken.');
-    db.prepare('UPDATE partner_loans SET settled_on=?, settled_by=? WHERE id=?').run(on, user.id, l.id);
-    audit(user, 'personal loan settled', 'loan', l.id, `AED ${l.amount} settled on ${on}${l.note ? ' - ' + l.note : ''}`);
+    const fromProfit = b?.from_profit ? 1 : 0; // repaid out of the partner's profit: it keeps reducing his share instead of being paid in cash
+    db.prepare('UPDATE partner_loans SET settled_on=?, settled_by=?, settled_from_profit=? WHERE id=?').run(on, user.id, fromProfit, l.id);
+    audit(user, fromProfit ? 'personal loan settled from profit' : 'personal loan settled', 'loan', l.id, `AED ${l.amount} settled on ${on}${fromProfit ? ' from the profit share' : ''}${l.note ? ' - ' + l.note : ''}`);
   }
   function reopenLoan(user, id) {
     const l = db.prepare('SELECT * FROM partner_loans WHERE id=?').get(Number(id));
     if (!l) throw new HttpError(404, 'Loan not found.');
     if (!l.settled_on) bad('This loan is not settled.');
-    db.prepare("UPDATE partner_loans SET settled_on='', settled_by=NULL WHERE id=?").run(l.id);
+    db.prepare("UPDATE partner_loans SET settled_on='', settled_by=NULL, settled_from_profit=0 WHERE id=?").run(l.id);
     audit(user, 'personal loan reopened', 'loan', l.id, `AED ${l.amount}, was settled on ${l.settled_on}`);
   }
   function deletePayment(user, id) {

@@ -168,8 +168,8 @@ export const adminViews = {
     const card = (name, x, rows, toCome) => h('div', { class: 'card summary' }, h('h2', {}, name), ...rows, line('Total entitlement', x.entitled, 'total'), line('Already paid out', -x.paid), line('Still owed', x.balance, 'total'), line('of the total, still to come from uncollected invoices', toCome));
     fill(el,
       h('div', { class: 'split' },
-        card(P.a, d.a, [line(`${P.aShare}% of profit`, d.a.share), line('Costs paid, to pay back', d.a.costsBack), line(`Open personal loans of ${P.b} to pay back`, d.a.loansBack)], d.a.toCome),
-        card(P.b, d.b, [line(`${P.bShare}% of profit`, d.b.share), line('Costs paid, to pay back', d.b.costs), line('Minus open personal loans', -d.b.loans)], d.b.toCome)),
+        card(P.a, d.a, [line(`${P.aShare}% of profit`, d.a.share), line('Costs paid, to pay back', d.a.costsBack), line(`Personal loans of ${P.b} to pay back (open or settled from profit)`, d.a.loansBack)], d.a.toCome),
+        card(P.b, d.b, [line(`${P.bShare}% of profit`, d.b.share), line('Costs paid, to pay back', d.b.costs), line('Minus personal loans (open or settled from profit)', -d.b.loans)], d.b.toCome)),
       h('div', { class: 'alert info' }, d.waiting.jobs ? `Waiting for customer payment: ${d.waiting.jobs} job(s), revenue ${money(d.waiting.revenue)}. When paid, ${P.a} gets back their costs (${money(d.waiting.jobCost)}) and the profit (${money(d.waiting.profit)}) is shared.` : 'All accepted jobs are paid by the customers.',
         d.declinedCost ? ` Costs on declined jobs (${money(d.declinedCost)}) are carried by ${P.a} and are not paid back.` : ''),
       h('div', { class: 'split' },
@@ -430,7 +430,7 @@ function expenseDialog(e, quotes, done) {
     paid_on: h('input', { type: 'date', value: e.paid_on || todayIso() }),
     cost_type: h('select', {}, lk.costTypes.map((t) => h('option', { value: t, selected: t === (e.cost_type || 'Material') }, t))),
     description: h('input', { value: e.description || '' }), amount: h('input', { type: 'number', step: '0.01', min: 0, value: e.amount ?? '' }), qty: h('input', { type: 'number', step: 'any', min: 0, value: e.qty ?? 1 }),
-    paid_by: h('select', {}, [lk.settings.partner_a, lk.settings.partner_b, 'Pending', 'Company'].map((p) => h('option', { value: p, selected: p === (e.paid_by || lk.settings.partner_a) }, p))),
+    paid_by: h('select', {}, [['', 'Select who paid…'], ...[lk.settings.partner_a, lk.settings.partner_b, 'Company'].map((p) => [p, p])].map(([p, l]) => h('option', { value: p, selected: p === (e.paid_by === 'Pending' ? '' : e.paid_by || '') }, l))),
     remarks: h('textarea', { rows: 2, value: e.remarks || '' }),
   };
   if (!e.id && e.quotation_id) prefill(quotes.find((x) => x.id === e.quotation_id) || null); // opened from a job: start with its description and cost
@@ -449,7 +449,7 @@ function expenseDialog(e, quotes, done) {
     e.status === 'returned' ? h('div', { class: 'alert bad' }, h('b', {}, 'Returned for correction: '), e.review_note) : null,
     e.status === 'pending' ? h('div', { class: 'alert' }, `Waiting for the owner's approval${e.created_by_name ? ` (entered by ${e.created_by_name})` : ''}. It is not counted in the reports yet.`) : null,
     h('div', { class: 'grid2' }, field('Paid on', f.paid_on), field('Cost type', f.cost_type)), field('Job (quotation)', job.el), field('Description', f.description),
-    h('div', { class: 'grid3' }, field('Cost (AED)', f.amount), field('Quantity', f.qty), field('Paid by', f.paid_by)),
+    h('div', { class: 'grid3' }, field('Cost (AED)', f.amount), field('Quantity', f.qty), field('Paid by (required)', f.paid_by)),
     field('Remarks', f.remarks), h('p', { class: 'small muted' }, 'Personal loans are recorded on the Partners page.'), att,
     h('p', { class: 'actions' }, h('button', { class: 'btn red', onclick: save }, 'Save'),
       isAdmin() && e.id && e.status === 'pending' ? [h('button', { class: 'btn ok', onclick: () => review(true) }, 'Approve'), h('button', { class: 'btn danger', onclick: () => review(false) }, 'Return')] : null,
@@ -550,23 +550,24 @@ function loansCard(d, P) {
   const L = d.loans, T = d.loanTotals;
   const settleDialog = (x) => {
     const on = h('input', { type: 'date', value: todayIso() });
-    modal(h('h2', {}, `Settle loan of AED ${num2(x.amount)}`), h('p', { class: 'small muted' }, `${P.b} paid this loan back in full. The loan stays on record as Settled and stops being deducted from ${P.b}'s share and paid back to ${P.a}.`),
-      field('Date settled', on),
-      h('p', { class: 'actions' }, h('button', { class: 'btn red', onclick: async () => { if (await run(() => A('POST', `/partners/loans/${x.id}/settle`, { settled_on: on.value }), 'Loan settled')) { closeModal(); refresh(); } } }, 'Mark as settled'), h('button', { class: 'btn alt', onclick: closeModal }, 'Cancel')));
+    const how = h('select', {}, h('option', { value: '' }, `${P.b} paid it back (the deduction stops)`), h('option', { value: '1' }, `Settled from ${P.b}'s profit (the deduction stays and reduces his profit)`));
+    modal(h('h2', {}, `Settle loan of AED ${num2(x.amount)}`), h('p', { class: 'small muted' }, `The loan stays on record as Settled. If ${P.b} paid it back, it stops being deducted from his share and paid back to ${P.a}. If it is settled from his profit, the amount stays deducted from ${P.b}'s share and goes to ${P.a}, so ${P.b}'s profit is reduced by it.`),
+      field('How is it settled?', how), field('Date settled', on),
+      h('p', { class: 'actions' }, h('button', { class: 'btn red', onclick: async () => { if (await run(() => A('POST', `/partners/loans/${x.id}/settle`, { settled_on: on.value, from_profit: how.value === '1' }), 'Loan settled')) { closeModal(); refresh(); } } }, 'Mark as settled'), h('button', { class: 'btn alt', onclick: closeModal }, 'Cancel')));
   };
-  const state = (x) => (x.settled_on ? h('span', { class: 'badge accepted' }, `Settled ${fmtDay(x.settled_on)}`) : h('span', { class: 'badge pending' }, 'Open'));
+  const state = (x) => (x.settled_on ? h('span', { class: 'badge accepted' }, `${x.settled_from_profit ? 'Settled from profit' : 'Settled'} ${fmtDay(x.settled_on)}`) : h('span', { class: 'badge pending' }, 'Open'));
   // statement of account: the loan and its settlement are separate lines, with the running balance owed
   const ev = [];
-  L.forEach((x) => { ev.push({ on: x.taken_on, k: 0, t: `Loan - ${x.note}`, dr: x.amount }); if (x.settled_on) ev.push({ on: x.settled_on, k: 1, t: `Settled - ${x.note}`, cr: x.amount }); });
+  L.forEach((x) => { ev.push({ on: x.taken_on, k: 0, t: `Loan - ${x.note}`, dr: x.amount }); if (x.settled_on) ev.push({ on: x.settled_on, k: 1, t: `${x.settled_from_profit ? 'Settled from profit' : 'Settled'} - ${x.note}`, cr: x.amount }); });
   ev.sort((p, q) => (p.on < q.on ? -1 : p.on > q.on ? 1 : p.k - q.k));
   let bal = 0; ev.forEach((e) => { bal = Math.round((bal + (e.dr || 0) - (e.cr || 0)) * 100) / 100; e.bal = bal; });
   return h('div', { class: 'card' }, h('div', { class: 'actions' }, h('h2', {}, `Personal loans (${P.b})`), h('button', { class: 'btn red sm', onclick: () => loanDialog(P) }, '+ Record loan')),
-    h('p', { class: 'small muted' }, `Money ${P.a} advanced to ${P.b}. While a loan is Open it is deducted from ${P.b}'s share and paid back to ${P.a}. When ${P.b} pays it back in full, mark it Settled: it stays on record but no longer affects the balances. Loans are not company costs.`),
+    h('p', { class: 'small muted' }, `Money ${P.a} advanced to ${P.b}. While a loan is Open it is deducted from ${P.b}'s share and paid back to ${P.a}. When ${P.b} pays it back in full, mark it Settled: it stays on record but no longer affects the balances. If it is repaid out of ${P.b}'s profit instead, settle it from profit: it keeps reducing his share. Loans are not company costs.`),
     L.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Date'), h('th', { class: 'num' }, 'Amount'), h('th', {}, 'Note'), h('th', {}, 'Status'), h('th', {}))),
       h('tbody', {}, L.map((x) => h('tr', {}, h('td', { class: 'nowrap' }, fmtDay(x.taken_on)), h('td', { class: 'num' }, h('b', {}, num2(x.amount))), h('td', {}, x.note), h('td', {}, state(x)),
         h('td', { class: 'center nowrap' }, x.settled_on ? (isAdmin() ? h('button', { class: 'btn alt sm', onclick: async () => { if (confirm('Reopen this loan? It will count again in the balances.') && await run(() => A('POST', `/partners/loans/${x.id}/reopen`), 'Loan reopened')) refresh(); } }, 'Reopen') : null) : h('button', { class: 'btn ok sm', onclick: () => settleDialog(x) }, 'Settle'),
           isAdmin() ? delButton('loan', () => del.loan(x), refresh) : null)))),
-      h('tfoot', {}, h('tr', {}, h('td', {}, 'Open'), h('td', { class: 'num' }, num2(T.open)), h('td', { colspan: 3 }, T.settled ? `Settled so far: AED ${num2(T.settled)}` : ''))))) : h('p', { class: 'muted' }, 'No personal loans.'),
+      h('tfoot', {}, h('tr', {}, h('td', {}, 'Open'), h('td', { class: 'num' }, num2(T.open)), h('td', { colspan: 3 }, [T.settled ? `Paid back: AED ${num2(T.settled)}` : '', T.fromProfit ? `Settled from profit: AED ${num2(T.fromProfit)}` : ''].filter(Boolean).join(' · ')))))) : h('p', { class: 'muted' }, 'No personal loans.'),
     ev.length ? h('details', {}, h('summary', {}, `Statement of account (${P.b} owes ${P.a}: AED ${num2(T.open)})`),
       h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Date'), h('th', {}, 'Details'), h('th', { class: 'num' }, 'Loan'), h('th', { class: 'num' }, 'Paid back'), h('th', { class: 'num' }, 'Balance'))),
         h('tbody', {}, ev.map((e) => h('tr', {}, h('td', { class: 'nowrap' }, fmtDay(e.on)), h('td', {}, e.t), h('td', { class: 'num' }, e.dr ? num2(e.dr) : ''), h('td', { class: 'num' }, e.cr ? num2(e.cr) : ''), h('td', { class: 'num' }, h('b', {}, num2(e.bal))))))))) : null);
