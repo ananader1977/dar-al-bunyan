@@ -676,7 +676,7 @@ export function createService(ctx) {
     const declined = allExps.filter((e) => e.quote_status === 'declined');
     const exps = allExps.filter((e) => e.quote_status !== 'declined');
     const loanAll = db.prepare('SELECT * FROM partner_loans ORDER BY taken_on').all().filter((l) => inRange(l.taken_on));
-    const loanRows = loanAll.filter((l) => !l.settled_on); // a settled loan (however it was settled) stays on record but no longer moves any balance
+    const loanRows = loanAll.filter((l) => !l.settled_on || l.settled_from_profit); // loans repaid in cash stay on record but no longer move any balance; loans settled from the profit keep reducing his share (and go to Mohamed)
     const pa = num(s.partner_a_share, 60) / 100;
     const sum = (list, k = 'total') => round2(list.reduce((a, e) => a + e[k], 0));
     const shareA = (p) => round2(p * pa);
@@ -686,6 +686,7 @@ export function createService(ctx) {
     const cost = round2(jobCost + overheads);
     const profit = round2(revenue - cost);
     const loans = sum(loanRows, 'amount');
+    const loansOpen = sum(loanAll.filter((l) => !l.settled_on), 'amount');
     // payable: only jobs the customer has paid (overheads always count)
     // "paid" for the partners = the job's invoice is marked paid (money really collected), not the job paid flag
     const paidJobs = jobs.filter((j) => j.invoice_status === 'paid');
@@ -752,7 +753,7 @@ export function createService(ctx) {
           const cA = round2(costsBy.a + costsBy.other - reimb.a), cB = round2(costsBy.b - reimb.b);
           return { revenue: round2(revenue - revenuePaid), overheadsLeft: round2(overheads - overheadAlloc), profit: prof, a: pA, b: round2(prof - pA), costsA: cA, costsB: cB, loans, dueA: round2(pA + cA + loans), dueB: round2(prof - pA + cB - loans) }; // Ramdas's open personal loans are paid back to Mohamed out of what Ramdas is due
         })(),
-        sharePaid, costsBy, reimb, overheadAlloc, shareRoom, overheadsLeft: round2(overheads - overheadAlloc), profitCollected, reservePct, reserve, loans, a, bGross, b, costsBack, payBackA: round2(costsBack + loans), loansBack: loans, dueA: round2(a + costsBack + loans), dueB: round2(b + reimb.b),
+        loansOpen, sharePaid, costsBy, reimb, overheadAlloc, shareRoom, overheadsLeft: round2(overheads - overheadAlloc), profitCollected, reservePct, reserve, loans, a, bGross, b, costsBack, payBackA: round2(costsBack + loans), loansBack: loans, dueA: round2(a + costsBack + loans), dueB: round2(b + reimb.b),
         declinedCost: sum(declined), pending: db.prepare("SELECT COUNT(*) n, COALESCE(SUM(total),0) s FROM expenses WHERE status<>'approved'").get(),
       },
       monthly,

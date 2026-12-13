@@ -168,8 +168,8 @@ export const adminViews = {
     const card = (name, x, rows) => h('div', { class: 'card summary' }, h('h2', {}, name), ...rows, line('Total entitlement', x.entitled, 'total'), line('Already paid out', -x.paid), x.sharePaid ? line('Share paid (jobs ticked)', -x.sharePaid) : null, line('Still owed', x.balance, 'total'), line('Available now (customers paid, not yet handed over)', x.available), line('Still to come from uncollected invoices', x.toCome));
     fill(el,
       h('div', { class: 'split' },
-        card(P.a, d.a, [line(`${P.aShare}% of profit`, d.a.share), line('Costs paid, to pay back', d.a.costsBack), line(`Personal loans of ${P.b} to pay back`, d.a.loansBack)]),
-        card(P.b, d.b, [line(`${P.bShare}% of profit`, d.b.share), line('Costs paid, to pay back', d.b.costs), line('Minus personal loans', -d.b.loans)])),
+        card(P.a, d.a, [line(`${P.aShare}% of profit`, d.a.share), line('Costs paid, to pay back', d.a.costsBack), line(`Personal loans of ${P.b} to pay back (open or settled from profit)`, d.a.loansBack)]),
+        card(P.b, d.b, [line(`${P.bShare}% of profit`, d.b.share), line('Costs paid, to pay back', d.b.costs), line('Minus personal loans (open or settled from profit)', -d.b.loans)])),
       h('div', { class: 'alert info' }, d.waiting.jobs ? `Waiting for customer payment: ${d.waiting.jobs} job(s), revenue ${money(d.waiting.revenue)}. When paid, ${P.a} gets back their costs (${money(d.waiting.jobCost)}) and the profit (${money(d.waiting.profit)}) is shared.` : 'All accepted jobs are paid by the customers.',
         d.declinedCost ? ` Costs on declined jobs (${money(d.declinedCost)}) are carried by ${P.a} and are not paid back.` : ''),
       h('div', { class: 'split' },
@@ -342,7 +342,8 @@ export function shareKpis(f, { extra = [], collectedCard = false } = {}) {
       share(t.profit, `Profit to share · full profit from revenue (${t.margin}% margin)`),
       share(fullA, `${P.a} · ${P.aShare}% of profit`),
       share(fullB, `${P.b} · ${P.bShare}% of profit`),
-      k('red', t.loans, `Personal loans taken by ${P.b}`),
+      k('red', t.loansOpen, `Personal loans taken by ${P.b} (open)`),
+      t.loans - t.loansOpen > 0 ? k('red', round2(t.loans - t.loansOpen), `Loans settled from ${P.b}'s profit (deducted from his share)`) : null,
       k('red', f.lpoMissing?.net || 0, `Accepted without LPO · ${f.lpoMissing?.count || 0} job(s), excl. VAT`),
       ...(u ? [
         h('div', { class: 'kpi', title: `Uncollected revenue ${money(u.revenue)}: profit ${money(u.profit)} (${P.aShare}% = ${money(u.a)}) + costs ${P.a} paid ${money(u.costsA)} + loans ${money(u.loans)}` }, h('b', {}, money(u.dueA)), h('span', {}, `To come to ${P.a} from uncollected invoices (revenue ${money(u.revenue)} · ${P.aShare}% of profit after ${money(u.overheadsLeft)} other costs (camp, utilities...) + costs he paid + ${money(u.loans)} personal loan repaid by ${P.b})`)),
@@ -555,7 +556,7 @@ function loansCard(d, P) {
   const settleDialog = (x) => {
     const on = h('input', { type: 'date', value: todayIso() });
     const how = h('select', {}, h('option', { value: '' }, `${P.b} paid it back (the deduction stops)`), h('option', { value: '1' }, `Settled from ${P.b}'s profit (the deduction stays and reduces his profit)`));
-    modal(h('h2', {}, `Settle loan of AED ${num2(x.amount)}`), h('p', { class: 'small muted' }, `The loan stays on record as Settled and stops being deducted from ${P.b}'s share or added to ${P.a}'s. The choice below only records how it was settled.`),
+    modal(h('h2', {}, `Settle loan of AED ${num2(x.amount)}`), h('p', { class: 'small muted' }, `The loan stays on record as Settled. If ${P.b} paid it back, it stops being deducted from his share and paid back to ${P.a}. If it is settled from his profit, the amount stays deducted from ${P.b}'s share and goes to ${P.a}, so ${P.b}'s profit is reduced by it.`),
       field('How is it settled?', how), field('Date settled', on),
       h('p', { class: 'actions' }, h('button', { class: 'btn red', onclick: async () => { if (await run(() => A('POST', `/partners/loans/${x.id}/settle`, { settled_on: on.value, from_profit: how.value === '1' }), 'Loan settled')) { closeModal(); refresh(); } } }, 'Mark as settled'), h('button', { class: 'btn alt', onclick: closeModal }, 'Cancel')));
   };
@@ -566,7 +567,7 @@ function loansCard(d, P) {
   ev.sort((p, q) => (p.on < q.on ? -1 : p.on > q.on ? 1 : p.k - q.k));
   let bal = 0; ev.forEach((e) => { bal = Math.round((bal + (e.dr || 0) - (e.cr || 0)) * 100) / 100; e.bal = bal; });
   return h('div', { class: 'card' }, h('div', { class: 'actions' }, h('h2', {}, `Personal loans (${P.b})`), h('button', { class: 'btn red sm', onclick: () => loanDialog(P) }, '+ Record loan')),
-    h('p', { class: 'small muted' }, `Money ${P.a} advanced to ${P.b}. While a loan is Open it is deducted from ${P.b}'s share and paid back to ${P.a}. When ${P.b} pays it back in full, mark it Settled: it stays on record but no longer affects the balances. Loans are not company costs.`),
+    h('p', { class: 'small muted' }, `Money ${P.a} advanced to ${P.b}. While a loan is Open it is deducted from ${P.b}'s share and paid back to ${P.a}. When ${P.b} pays it back in full, mark it Settled: it stays on record but no longer affects the balances. If it is repaid out of ${P.b}'s profit instead, settle it from profit: it keeps reducing his share. Loans are not company costs.`),
     L.length ? h('div', { class: 'tablewrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Date'), h('th', { class: 'num' }, 'Amount'), h('th', {}, 'Note'), h('th', {}, 'Status'), h('th', {}))),
       h('tbody', {}, L.map((x) => h('tr', {}, h('td', { class: 'nowrap' }, fmtDay(x.taken_on)), h('td', { class: 'num' }, h('b', {}, num2(x.amount))), h('td', {}, x.note), h('td', {}, state(x)),
         h('td', { class: 'center nowrap' }, x.settled_on ? (isAdmin() ? h('button', { class: 'btn alt sm', onclick: async () => { if (confirm('Reopen this loan? It will count again in the balances.') && await run(() => A('POST', `/partners/loans/${x.id}/reopen`), 'Loan reopened')) refresh(); } }, 'Reopen') : null) : h('button', { class: 'btn ok sm', onclick: () => settleDialog(x) }, 'Settle'),
