@@ -725,7 +725,9 @@ export function createService(ctx) {
     const loansFromProfit = sum(loanAll.filter((l) => l.settled_on && l.settled_from_profit), 'amount');
     const absorbed = round2(Math.min(loansFromProfit, sharePaid.b));
     sharePaid.a = round2(sharePaid.a + absorbed); sharePaid.b = round2(sharePaid.b - absorbed);
-    const loansLeft = round2(loans - absorbed); // still to be taken from what is to come
+    // what is left of a loan is taken first from his share of the profit already collected (not yet handed over), and only then from what is to come
+    const bRoom = Math.max(0, round2(bGross - sharePaid.b - absorbed));
+    const loansLeft = round2(loans - absorbed - Math.min(loans - absorbed, bRoom));
     // room left to share: collected job profit, less all the general costs, less what was already shared (a ticked job is shared on its job profit)
     const sharedProfit = round2(paidJobs.filter((j) => j.share_paid).reduce((a2, j) => a2 + j.net - tot(exps.filter((e) => e.quotation_id === j.id)), 0));
     const shareRoom = round2(collectedJobProfit - overheads - sharedProfit);

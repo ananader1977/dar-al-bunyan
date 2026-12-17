@@ -578,3 +578,20 @@ test('a loan settled from the profit that was already taken out of a shared job 
     assert.equal(p.a.balance, Math.round((before.a.balance - 100) * 100) / 100); assert.equal(p.b.balance, Math.round((before.b.balance + 100) * 100) / 100, 'Mohamed kept the 100 out of the payout, so Ramdas is owed that much more than before');
   } finally { await t.close(); }
 });
+
+test('a loan settled from profit with no job ticked is taken from his collected share first, never leaving a negative to-come', async () => {
+  const t = await startTestApp();
+  try {
+    await t.login('admin');
+    const q = (await t.call('admin', 'POST', '/api/app/quotations', t.quote({ lpo: '4700' }))).body.quotation;
+    for (const to of ['submit', 'approve']) await t.call('admin', 'POST', `/api/app/quotations/${q.id}/${to}`);
+    await t.call('admin', 'POST', `/api/app/quotations/${q.id}/accept`, { date: '2026-11-05', lpo: '4700' });
+    const inv = (await t.call('admin', 'POST', `/api/app/quotations/${q.id}/invoice`, { issue_date: '2026-12-01' })).body.invoice;
+    await t.call('admin', 'POST', `/api/app/invoices/${inv.id}/paid`, { method: 'Bank transfer', date: '2026-12-05' });
+    const l = (await t.call('admin', 'POST', '/api/app/partners/loans', { taken_on: '2026-09-01', amount: 100, note: 'advance' })).body.id;
+    await t.call('admin', 'POST', `/api/app/partners/loans/${l}/settle`, { settled_on: '2026-12-06', from_profit: true });
+    const p = (await t.call('admin', 'GET', '/api/app/partners')).body;
+    assert.ok(p.b.toCome >= 0 && p.a.toCome >= 0, 'no negative to-come');
+    assert.equal(p.b.available, p.b.balance, 'his collected share covers the loan, the rest is available');
+  } finally { await t.close(); }
+});
